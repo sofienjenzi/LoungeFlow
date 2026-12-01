@@ -1,0 +1,93 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      HOST: 0.0.0.0
+      DATA_DIR: /app/server-data
+      TZ: ${TZ:-Africa/Tunis}
+      MAIL_DRY_RUN: ${MAIL_DRY_RUN:-0}
+    ports:
+      # Ouvert sur le réseau local : les tablettes se connectent à http://<IP-de-cette-machine>:3000
+      - "3000:3000"
+    volumes:
+      - app-data:/app/server-data
+    # Vérification de santé (/healthz) : définie dans le Dockerfile
+
+  # Les interfaces de supervision n'écoutent que sur cette machine par défaut (MONITORING_BIND dans .env) :
+  # le Wi-Fi d'un café est souvent partagé avec les clients.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${MONITORING_BIND:-127.0.0.1}:9090:9090"
+    volumes:
+      - ./devops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "${MONITORING_BIND:-127.0.0.1}:3001:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./devops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./devops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  sonarqube-db:
+    image: postgres:16-alpine
+    profiles:
+      - devops
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:-sonar-local-only}
+      POSTGRES_DB: sonar
+    volumes:
+      - sonarqube-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Édition Community maintenue (« lts-community » pointe encore sur la 9.9, en fin de vie).
+  # Elasticsearch intégré : sous Docker Desktop (WSL 2), voir README › vm.max_map_count.
+  sonarqube:
+    image: sonarqube:community
+    profiles:
+      - devops
+    restart: unless-stopped
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:-sonar-local-only}
+    ports:
+      - "${MONITORING_BIND:-127.0.0.1}:9000:9000"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+
+volumes:
+  app-data:
+  prometheus-data:
+  grafana-data:
+  sonarqube-db-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:

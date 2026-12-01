@@ -1,0 +1,11 @@
+{
+  "name": "DA Coffee – Gestion",
+  "short_name": "DA Coffee",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#fbf4ec",
+  "theme_color": "#8b3a2b",
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

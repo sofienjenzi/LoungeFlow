@@ -1,0 +1,207 @@
+# DA Coffee – Gestion (tablette fixe)
+
+Application React de gestion pour le café / restaurant / lounge **DA Coffee**, pensée pour une tablette fixe en mode paysage (écran tactile, gros boutons, verrouillage automatique entre deux employés).
+
+Le catalogue est pré-rempli à partir du menu DA (≈ 130 articles, prix en DT, options, suppléments, parfums chicha).
+
+**Langues** : français, anglais et arabe (affichage de droite à gauche). Le choix se fait sur l’écran de connexion ou dans l’en-tête (FR / EN / ع), pour chaque appareil. Les noms du menu sont traduits ; ils se modifient dans Catalogue (« Nom en anglais », « Nom en arabe »).
+
+**Plan de salle** : tables 1 à 40 en salle, 41 à 60 en terrasse, et 2 salons VIP (modifiable dans Réglages › Plan de salle).
+
+**Service simplifié** :
+- une table libre s’ouvre directement, sans demander le nombre de personnes ;
+- au bar, en cuisine et à la chicha, une commande n’a que deux états : **envoyée** puis **prête** (un seul bouton « Prêt »). Le serveur est prévenu, et un bouton permet de rappeler une commande marquée prête par erreur ;
+- **paiement individuel** : sur la commande, « Payer une personne » permet de sélectionner ce qu’une personne a consommé et de l’encaisser seul. Ces articles sortent de l’addition de la table, et l’addition imprimée ne montre plus que le reste à payer.
+
+**Transferts et remises** (commande › « … ») :
+- **Transférer** : soit toute la table (vers une table libre, ou vers une table occupée pour fusionner), soit **des articles** choisis avec leur quantité vers une autre table ;
+- **remise sur la table** (bouton « Remise ») ou **sur un article** (toucher l’article : −10 %, −20 %, −50 %, offert à 100 %, ou montant).
+
+**Droits des serveurs** (Personnel › Droits des serveurs, gérant et admin) : pour chaque serveur, cocher ce qu’il peut faire seul : transférer, annuler, faire des remises, offrir, encaisser. Sans le droit, l’action reste possible si un gérant ou l’admin saisit son code PIN. Tout est tracé dans le journal (qui a fait l’action, qui l’a validée).
+
+**Caisses** (une par personne) :
+1. Chaque personne qui encaisse ouvre **sa caisse** avec le fond remis par le gérant (Caisse › Ouvrir ma caisse). Un serveur sans droit d’encaisser fait valider le paiement par le gérant, et l’argent va dans la caisse du gérant.
+2. En fin de service, elle **clôture sa caisse** en comptant le tiroir : c’est le **rapport X**.
+3. Le gérant **valide** la somme qu’il reçoit (justification obligatoire en cas d’écart).
+4. Quand toutes les caisses sont clôturées et validées, le gérant fait la **clôture de journée** : c’est le **rapport Z**, qui regroupe toutes les caisses.
+
+**Détail des ventes aux clôtures** : à la clôture X comme à la clôture Z, un panneau « Détail des ventes » montre les ventes :
+- **par catégorie** (café, petit déjeuner, milkshake…) ;
+- **par produit** ;
+- **par serveur** (serveur de la table, avec le nombre de tickets) ;
+- **par poste** (bar, cuisine, chicha).
+
+Les interrupteurs choisissent quels détails sont imprimés sur le rapport et envoyés par email. Les valeurs par défaut se règlent dans Réglages › Contenu des rapports X et Z (catégorie, serveur et poste au départ). Le même détail est consultable en direct dans « Ma caisse », et après coup avec le bouton « Détail » de l’historique X / Z. Les montants tiennent compte des remises, du service et des paiements partiels : chaque détail totalise exactement l’encaissé.
+
+**Rapports X et Z par email** (Réglages, admin seulement) : saisir le compte d’envoi (Gmail, Outlook…, avec un « mot de passe d’application »), puis ajouter l’adresse qui recevra les rapports. Un code à 6 chiffres est envoyé à cette adresse ; elle n’est utilisée qu’une fois le code saisi. Les rapports partent automatiquement à chaque clôture X et Z, et un message confirme l’envoi sur les tablettes. L’envoi passe par le serveur de synchronisation : le mot de passe reste sur le PC serveur (`server-data/mail.json`), jamais sur les tablettes. Pour essayer sans rien envoyer : `MAIL_DRY_RUN=1 npm start` (les emails sont écrits dans `server-data/outbox/`).
+
+## Démarrer
+
+```bash
+npm install
+npm run build      # construit l'application (dist/)
+npm start          # serveur de synchro + application sur http://<ip-du-PC>:3000
+```
+
+Développement : `npm run server` (serveur de synchro, port 3000) et `npm run dev` (http://localhost:5173, relié au serveur par proxy).
+Sans serveur lancé, l’application fonctionne seule sur l’appareil (mode autonome).
+
+## Plusieurs appareils (synchronisation)
+
+```
+  Tablette serveur ─┐
+  Tablette serveur ─┤   Wi-Fi du café     ┌──────────────────────────┐
+  Écran bar / KDS  ─┼────────────────────►│ PC / mini-PC : npm start │  server-data/ (données + sauvegardes)
+  Écran cuisine    ─┤                     └──────────────────────────┘
+  Caisse           ─┘
+```
+
+1. Sur un PC du café (toujours allumé pendant le service) : `npm install`, `npm run build`, puis `npm start`. Le serveur affiche l’adresse à ouvrir, par exemple `http://192.168.1.16:3000`.
+2. Sur chaque tablette, ouvrir cette adresse dans Chrome puis **Ajouter à l’écran d’accueil**. La synchronisation s’active toute seule.
+3. Sur chaque appareil, connecté en Admin : **Réglages › Cet appareil et synchronisation** :
+   - nom de l’appareil (« Caisse », « Tablette salle », « Écran cuisine »…) ;
+   - **code caisse** différent par appareil qui encaisse (C1, C2…) : chaque caisse a sa propre numérotation continue des tickets (`C1-000123`) ;
+   - verrouillage « Jamais » pour les écrans bar / cuisine / chicha.
+
+Fonctionnement :
+- Chaque action (commande, envoi, prêt, paiement, pointage, stock…) s’affiche immédiatement sur l’appareil, puis le serveur la diffuse aux autres en moins d’une seconde.
+- **Coupure Wi-Fi ou serveur arrêté** : les appareils continuent de travailler. Le badge indique « Hors ligne · N en attente », et les actions sont envoyées automatiquement au retour de la connexion.
+- Le serveur enregistre chaque action dans un journal avant de la diffuser : même en cas de coupure de courant, rien n’est perdu. Une copie complète est gardée chaque jour pendant 30 jours dans `server-data/backups/`.
+- L’heure du serveur fait foi, ce qui corrige les tablettes mal réglées. Le fuseau horaire par défaut est `Africa/Tunis` (variable `TZ`).
+- Variables utiles : `PORT` (3000), `DATA_DIR` (dossier des données), `TZ`, `MAIL_DRY_RUN=1` (emails en mode test).
+
+> Une tablette déjà utilisée seule garde une copie de ses données locales lors de sa première connexion au serveur (Réglages › Sauvegarde). Pour envoyer ces données au serveur, restaurez cette copie : la restauration est diffusée à tous les appareils.
+> Utilisez une seule fenêtre de l’application par appareil.
+
+## DevOps : GitHub Actions, SonarQube et monitoring
+
+### CI sur GitHub
+
+Le workflow `.github/workflows/ci.yml` démarre à chaque push, pull request ou lancement manuel (un nouveau push annule l’exécution en cours sur la même branche). Il installe les dépendances, vérifie les types, construit l’application et l’image Docker, puis **démarre le conteneur** et vérifie qu’il répond : `/healthz`, `/metrics`, la page d’accueil, et qu’une URL mal formée (`/%`) renvoie 400 sans arrêter le serveur.
+
+Pour activer l’analyse SonarQube dans GitHub :
+1. Créez un projet avec la clé `sofienjenzi_LoungeFlow` (ou adaptez `sonar.projectKey` dans `sonar-project.properties`).
+2. Dans les paramètres du dépôt GitHub, ajoutez la variable `SONAR_HOST_URL` (par exemple l’URL de votre instance SonarQube) et le secret `SONAR_TOKEN`.
+3. Le job d’analyse SonarQube s’exécute après le build dès que `SONAR_HOST_URL` est défini.
+
+Avec **SonarQube Cloud** (sonarcloud.io) plutôt qu’une instance hébergée : `SONAR_HOST_URL=https://sonarcloud.io`, décommentez `sonar.organization` dans `sonar-project.properties` et désactivez l’« Automatic Analysis » du projet (sinon l’analyse lancée par la CI est refusée).
+
+### Lancement avec Docker Compose
+
+Installez et démarrez Docker Desktop, puis dans le dossier du projet :
+
+```powershell
+Copy-Item .env.example .env
+# Modifiez les mots de passe dans .env avant d'exposer les services sur un réseau.
+docker compose up --build -d
+```
+
+Cette commande démarre l’application et le monitoring :
+- Application : http://localhost:3000
+- Prometheus : http://localhost:9090 (cible `app:3000/metrics`)
+- Grafana : http://localhost:3001 (identifiants locaux par défaut : `admin` / `admin`)
+- Santé du serveur : http://localhost:3000/healthz
+- Métriques Prometheus : http://localhost:3000/metrics
+
+Le tableau de bord LoungeFlow est provisionné automatiquement dans Grafana (état du serveur UP/DOWN, appareils connectés, actions par minute, reconnexions, mémoire). Les données applicatives, Prometheus et Grafana sont conservées dans des volumes Docker.
+
+- **Tablettes** : elles ouvrent `http://<adresse-IP-de-cette-machine>:3000` (dans Docker, le serveur ne peut pas afficher cette adresse lui-même : `ipconfig` la donne). À la première exposition, autorisez Docker Desktop dans le pare-feu Windows pour le réseau privé.
+- **Supervision** : Prometheus, Grafana et SonarQube n’écoutent que sur cette machine (`MONITORING_BIND=127.0.0.1` dans `.env`). Ne passez à `0.0.0.0` que sur un réseau sans clients, après avoir changé les mots de passe.
+- L’endpoint `/metrics` ne demande pas d’authentification ; il ne contient que des compteurs techniques (pas de ventes ni de noms).
+- **Sécurité du conteneur** : le serveur tourne avec l’utilisateur `node` (pas root). `docker compose stop` lui laisse le temps d’enregistrer les données.
+- **Sauvegarde** des données de l’application hors de Docker : `docker compose cp app:/app/server-data ./sauvegarde-server-data`.
+
+Si vous aviez déjà lancé l’application dans Docker avant le passage à l’utilisateur `node`, rendez-lui une fois le volume existant :
+
+```powershell
+docker compose run --rm --user root --entrypoint chown app -R node:node /app/server-data
+```
+
+Pour démarrer aussi SonarQube localement :
+
+```powershell
+docker compose --profile devops up --build -d
+```
+
+SonarQube est alors disponible sur http://localhost:9000 (identifiants initiaux : `admin` / `admin`). L’image utilisée est l’édition Community maintenue (`sonarqube:community`) : l’ancien tag `lts-community` désigne la version 9.9, en fin de vie. SonarQube embarque Elasticsearch, qui exige `vm.max_map_count ≥ 524288` ; sous Docker Desktop (WSL 2), si SonarQube s’arrête au démarrage, exécutez `wsl -d docker-desktop sysctl -w vm.max_map_count=524288` (à refaire après un redémarrage de Docker). Après démarrage, créez un token utilisateur et configurez le projet. Si vous lancez l’analyse depuis un terminal avec le scanner Sonar, définissez `SONAR_HOST_URL=http://localhost:9000` et `SONAR_TOKEN` dans votre environnement.
+
+Les identifiants par défaut de Grafana et de la base SonarQube sont uniquement prévus pour un usage local de démonstration. Changez-les avant tout déploiement accessible depuis un réseau, en configurant `GRAFANA_ADMIN_PASSWORD` et `SONAR_DB_PASSWORD` dans `.env`. Ne commitez jamais ce fichier ni les secrets.
+
+Pour arrêter les services sans supprimer les données : `docker compose down`. Pour arrêter aussi SonarQube, le profil doit être activé : `docker compose --profile devops down`.
+
+## Comptes de démonstration
+
+| Compte     | Rôle                 | PIN  |
+|------------|----------------------|------|
+| Admin      | Admin / Propriétaire | 0000 |
+| Gérant     | Gérant               | 1111 |
+| Serveur 1  | Serveur (peut encaisser) | 2222 |
+| Serveur 2  | Serveur (encaissement avec validation) | 2323 |
+| Barman     | Barman               | 3333 |
+| Chicha     | Chicha               | 4444 |
+| Cuisine    | Cuisine              | 5555 |
+
+> Changez les noms et les PIN dans **Personnel › Employés** (connecté en Admin) avant la mise en service.
+
+## Ce qui est couvert (cahier des charges)
+
+| Bloc | Écran | Contenu |
+|------|-------|---------|
+| 1. Rôles & accès | Connexion | Choix de l’employé + PIN, droits par rôle, verrouillage auto, validation gérant par PIN pour annulations, remises, offerts, remboursements |
+| 2. Commandes | Salle, Commande, Postes | Plan de salle (libre / occupée / addition / réservée), salle 1–40, terrasse 41–60, 2 salons VIP, à emporter, options & suppléments, notes rapides, envoi automatique bar / cuisine / chicha, statuts simplifiés (envoyé → prêt), notification au serveur, transfert, fusion, réservations |
+| 3. Facturation | Encaissement, Caisse | Tickets numérotés, TVA, remises par table ou par article, service, espèces / carte / mobile money / mixte, paiement individuel (retiré de l’addition) ou parts égales, rendu monnaie, pourboires, une caisse par personne (X), validation par le gérant, clôture de journée (Z), rapports X / Z par email, remboursements motivés |
+| 4. Impression | Partout | Ticket client, addition, bons de préparation séparés par poste, rapport Z, duplicata, format 58 / 80 mm |
+| 5. Catalogue | Catalogue | Catégories, fiche produit (prix, photo, poste, disponibilité), options, fiche recette, coût matière et marge, happy hour |
+| 6. Stock | Stock | Décrément automatique à chaque envoi, alertes, entrées (BL, fournisseur, coût moyen), sorties (perte, casse, conso, offert), inventaire avec écarts, consommables chicha |
+| 7. Personnel | Personnel | Pointage PIN (arrivée, pause, départ), shifts matin / soir / nuit, planning hebdo, retards, absences, heures sup., congés, rapport et export paie |
+| 8. Traçabilité | Historique | Journal de toutes les actions, historique commandes / factures filtrable, aucune vente supprimée (annulation avec motif) |
+| 9. Rapports | Rapports | CA jour / semaine / mois, par catégorie, par serveur, top / flop produits, marges, modes de paiement, heures de pointe, occupation des tables, masse salariale, export Excel (CSV) et PDF (impression) |
+
+## Installation sur la tablette
+
+1. `npm run build`, puis servir le dossier `dist/` (PC du comptoir, mini-serveur, ou hébergement web).
+2. Sur la tablette, ouvrir l’adresse dans Chrome puis **Ajouter à l’écran d’accueil** : l’application s’ouvre en plein écran.
+3. **Impression sans boîte de dialogue** (PC / borne Windows) : lancer Chrome en mode kiosque
+   `chrome.exe --kiosk --kiosk-printing http://adresse-de-l-app`
+   L’imprimante thermique (USB, réseau ou Bluetooth) doit être l’imprimante par défaut du système.
+
+## Données
+
+- Avec le serveur : les données de référence sont sur le PC serveur (`server-data/`). Chaque appareil en garde aussi une copie locale (IndexedDB) pour pouvoir fonctionner hors ligne.
+- Sans serveur : tout est enregistré **localement sur la tablette** (IndexedDB), en continu.
+- Une copie automatique est faite à chaque clôture de caisse (14 dernières gardées).
+- **Paramètres › Sauvegarde** : télécharger / restaurer un fichier de sauvegarde. Pensez à en télécharger une régulièrement.
+- Montants stockés en millimes (1 DT = 1000) ; journée de service coupée à 5 h du matin (le service de nuit compte pour la veille).
+
+## À vérifier avant la mise en service
+
+- **Taux de TVA** (19 % par défaut) et service : Paramètres › Taxes, à valider avec votre comptable.
+- Coordonnées et matricule fiscal sur les tickets : Paramètres › Établissement.
+- Fiches recettes et coûts d’achat : valeurs indicatives, à ajuster dans Catalogue et Stock.
+- Sauces au choix : liste par défaut, modifiable dans Catalogue › Options.
+
+## Architecture
+
+```
+server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, journal + sauvegardes)
+               mail.ts + reportEmail.ts (rapports X / Z par email, validation des adresses par code)
+src/
+  data/        menu.ts (catalogue DA), seed.ts (comptes, tables, stock, paramètres)
+  store/       core.ts (règles métier partagées appli + serveur), ctx.ts (heure / identifiants rejouables),
+               store.ts (état React + persistance IndexedDB), ui.ts (toasts, motif, PIN gérant)
+  sync/        client.ts (file d'attente hors ligne, connexion, rejeu des actions)
+  i18n/        index.ts (tr(), langue de l'appareil), en.ts / ar.ts (dictionnaires, clé = texte français), catalog.ts (noms du menu)
+  lib/         calculs (totaux, TVA, rapports, présence), impression, export CSV, sauvegardes
+  components/  UI, mise en page, tickets imprimables, encaissement
+  pages/       Login, Floor, Order, Station, Reservations, Cash, Catalog, Stock, Staff, History, Reports, Settings
+```
+
+React 19 · Vite · TypeScript · Tailwind CSS 4 · Zustand · lucide-react.
+
+## Étapes suivantes possibles
+
+- Accès protégé au serveur (clé d’appareil). Aujourd’hui, tout appareil du réseau Wi-Fi du café peut se connecter : utilisez un Wi-Fi fermé, séparé du Wi-Fi clients.
+- Suivi à distance pour le propriétaire (serveur hébergé en ligne ou tunnel sécurisé).
+- Mode hors ligne complet (service worker) pour recharger l’application sans réseau.
+- Impression ESC/POS directe (sans passer par le navigateur), tiroir-caisse.
+- Fidélité clients, PIN chiffrés.

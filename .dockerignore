@@ -1,0 +1,11 @@
+node_modules
+dist
+server-data
+.git
+.github
+.claude
+.scannerwork
+*.local
+*.log
+.env
+.env.*

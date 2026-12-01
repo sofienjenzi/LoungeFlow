@@ -1,0 +1,12 @@
+node_modules
+dist
+server-data
+*.local
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Outils locaux (assistant, analyse Sonar)
+.claude/
+.scannerwork/

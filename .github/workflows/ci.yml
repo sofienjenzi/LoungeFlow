@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un nouveau push annule l'exécution précédente de la même branche
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck and build
+        run: npm run build
+      - name: Build Docker image
+        run: docker build --tag loungeflow:ci .
+      # L'image doit démarrer, répondre et résister à une URL mal formée
+      - name: Smoke test du conteneur
+        run: |
+          docker run -d --name loungeflow-ci -p 3000:3000 loungeflow:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3000/healthz && break
+            sleep 2
+          done
+          echo
+          curl -fsS http://127.0.0.1:3000/healthz
+          curl -fsS http://127.0.0.1:3000/metrics | grep -q '^da_coffee_server_uptime_seconds '
+          curl -fsS http://127.0.0.1:3000/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/%')" = 400
+          test "$(docker inspect -f '{{.State.Running}}' loungeflow-ci)" = true
+      - name: Logs du conteneur
+        if: always()
+        run: docker logs loungeflow-ci || true
+
+  # SonarQube auto-hébergé : variable SONAR_HOST_URL + secret SONAR_TOKEN.
+  # SonarQube Cloud : SONAR_HOST_URL=https://sonarcloud.io, sonar.organization dans sonar-project.properties,
+  # et l'« Automatic Analysis » désactivée dans le projet.
+  sonarqube:
+    name: SonarQube analysis
+    needs: build
+    if: ${{ vars.SONAR_HOST_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Analyze with SonarQube
+        uses: SonarSource/sonarqube-scan-action@v6
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
