@@ -185,7 +185,7 @@ export default function OrderPage() {
                 key={p.id}
                 onClick={() => onProduct(p)}
                 disabled={!editable}
-                className={`relative flex min-h-[104px] flex-col overflow-hidden rounded-2xl border border-cream-200 bg-white p-3 text-start shadow-sm transition active:scale-[0.97] ${
+                className={`relative flex min-h-[104px] flex-col overflow-hidden rounded-2xl border border-cream-200 bg-surface p-3 text-start shadow-sm transition active:scale-[0.97] ${
                   !p.available ? 'opacity-45' : ''
                 }`}
               >
@@ -207,7 +207,7 @@ export default function OrderPage() {
       </div>
 
       {/* Ticket */}
-      <div className="flex w-[400px] shrink-0 flex-col border-s border-cream-200 bg-white">
+      <div className="flex w-[400px] shrink-0 flex-col border-s border-cream-200 bg-surface">
         <div className="flex items-center gap-2 border-b border-cream-200 p-3">
           <IconButton onClick={back} aria-label={tr("Retour")}>
             <ArrowLeft size={22} className="rtl:rotate-180" />
@@ -477,7 +477,7 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
                   key={c.id}
                   onClick={() => toggle(g.id, c.id, g.multiple)}
                   className={`h-12 rounded-xl border px-4 text-[15px] font-medium transition-colors ${
-                    on ? 'border-rust-600 bg-rust-600 text-white' : 'border-cream-300 bg-white active:bg-cream-100'
+                    on ? 'border-rust-600 bg-rust-600 text-white' : 'border-cream-300 bg-surface active:bg-cream-100'
                   }`}
                 >
                   {dn(c)}
@@ -496,7 +496,7 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
             <button
               key={n}
               onClick={() => setNotes((s) => (on ? s.filter((x) => x !== n) : [...s, n]))}
-              className={`rounded-full border px-3.5 py-2 text-sm ${on ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-white'}`}
+              className={`rounded-full border px-3.5 py-2 text-sm ${on ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-surface'}`}
             >
               {tr(n)}
             </button>
@@ -714,7 +714,7 @@ function TransferModal({ order, onClose }: { order: Order; onClose: () => void }
             const max = l.qty - l.paidQty;
             const q = items[l.id] ?? 0;
             return (
-              <div key={l.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${q > 0 ? 'border-rust-300 bg-rust-50' : 'border-cream-200 bg-white'}`}>
+              <div key={l.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${q > 0 ? 'border-rust-300 bg-rust-50' : 'border-cream-200 bg-surface'}`}>
                 <button className="min-w-0 flex-1 text-start" onClick={() => setItems((s) => ({ ...s, [l.id]: q >= max ? 0 : max }))}>
                   <div className="truncate font-medium">
                     {max}× {lineName(l)}
@@ -742,7 +742,7 @@ function TransferModal({ order, onClose }: { order: Order; onClose: () => void }
                 disabled={mode === 'items' && selectedCount === 0}
                 onClick={() => pickTable(t)}
                 className={`h-14 rounded-xl border text-base font-semibold disabled:opacity-40 active:scale-95 ${
-                  occupied ? 'border-rust-300 bg-rust-50 text-rust-800' : 'border-cream-300 bg-white'
+                  occupied ? 'border-rust-300 bg-rust-50 text-rust-800' : 'border-cream-300 bg-surface'
                 }`}
               >
                 {t.label}

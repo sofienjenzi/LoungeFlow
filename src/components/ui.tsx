@@ -7,12 +7,12 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success' | 'dark'
 type Size = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-rust-600 text-white hover:bg-rust-700 active:bg-rust-800 shadow-sm',
-  secondary: 'bg-white text-ink border border-cream-300 hover:bg-cream-100 active:bg-cream-200',
+  primary: 'bg-rust-600 text-white hover:brightness-110 active:brightness-95 shadow-sm',
+  secondary: 'bg-surface text-ink border border-cream-300 hover:bg-cream-100 active:bg-cream-200',
   ghost: 'bg-transparent text-ink hover:bg-cream-200/70 active:bg-cream-200',
-  danger: 'bg-red-600 text-white hover:bg-red-700 active:bg-red-800',
-  success: 'bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800',
-  dark: 'bg-ink text-white hover:bg-ink/90',
+  danger: 'bg-red-600 text-white hover:brightness-110 active:brightness-95',
+  success: 'bg-emerald-600 text-white hover:brightness-110 active:brightness-95',
+  dark: 'bg-night text-white hover:brightness-110',
 };
 
 const SIZES: Record<Size, string> = {
@@ -78,7 +78,7 @@ export function Modal({
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className={`fixed inset-0 ${z} flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px]`} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`fixed inset-0 ${z} flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]`} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`flex max-h-[92vh] w-full ${width} flex-col overflow-hidden rounded-2xl bg-cream-50 shadow-2xl animate-pop`}>
         <div className="flex items-center justify-between gap-3 border-b border-cream-200 px-5 py-3">
           <h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
@@ -87,7 +87,7 @@ export function Modal({
           </IconButton>
         </div>
         <div className={`flex-1 overflow-y-auto ${bodyClass}`}>{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-cream-200 bg-white/60 px-5 py-3">{footer}</div>}
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-cream-200 bg-surface/60 px-5 py-3">{footer}</div>}
       </div>
     </div>
   );
@@ -98,7 +98,7 @@ export function Badge({ children, className = 'bg-cream-200 text-ink' }: { child
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-2xl border border-cream-200 bg-white shadow-[0_1px_2px_rgba(59,38,32,0.04)] ${className}`}>{children}</div>;
+  return <div className={`rounded-2xl border border-cream-200 bg-surface shadow-[0_1px_2px_rgba(59,38,32,0.04)] ${className}`}>{children}</div>;
 }
 
 export function Segmented<T extends string>({
@@ -119,7 +119,7 @@ export function Segmented<T extends string>({
           key={o.value}
           onClick={() => onChange(o.value)}
           className={`flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors ${
-            value === o.value ? 'bg-white text-rust-700 shadow-sm' : 'text-ink-soft hover:text-ink'
+            value === o.value ? 'bg-surface text-rust-700 shadow-sm' : 'text-ink-soft hover:text-ink'
           }`}
         >
           {o.label}
@@ -143,7 +143,7 @@ export function Field({ label, children, hint, className = '' }: { label: string
 }
 
 export const inputCls =
-  'h-12 w-full rounded-xl border border-cream-300 bg-white px-3 text-[15px] text-ink outline-none focus:border-rust-500 focus:ring-2 focus:ring-rust-200';
+  'h-12 w-full rounded-xl border border-cream-300 bg-surface px-3 text-[15px] text-ink outline-none focus:border-rust-500 focus:ring-2 focus:ring-rust-200';
 
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode }) {
   return (
@@ -166,13 +166,30 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: stri
   );
 }
 
-export function Stat({ label, value, sub, tone = 'default' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'default' | 'good' | 'bad' | 'warn' }) {
+export function Stat({
+  label,
+  value,
+  sub,
+  tone = 'default',
+  icon,
+  className = '',
+}: {
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  tone?: 'default' | 'good' | 'bad' | 'warn';
+  icon?: ReactNode;
+  className?: string;
+}) {
   const toneCls = { default: 'text-ink', good: 'text-emerald-700', bad: 'text-red-700', warn: 'text-amber-700' }[tone];
   return (
-    <Card className="p-4">
-      <div className="text-xs font-medium tracking-wide text-ink-soft uppercase">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold tabular-nums ${toneCls}`}>{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-ink-soft">{sub}</div>}
+    <Card className={`p-5 ${className}`}>
+      <div className="flex items-center gap-2.5 text-sm font-medium text-ink-soft">
+        {icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rust-50 text-rust-600">{icon}</span>}
+        <span className="min-w-0 truncate">{label}</span>
+      </div>
+      <div className={`mt-3 truncate text-[26px] leading-tight font-semibold tabular-nums ${toneCls}`}>{value}</div>
+      {sub && <div className="mt-1 text-sm text-ink-soft">{sub}</div>}
     </Card>
   );
 }
@@ -211,7 +228,7 @@ export function AmountPad({ value, onChange, quick }: { value: number; onChange:
   };
   return (
     <div className="flex flex-col gap-2">
-      <div dir="ltr" className="flex h-14 items-center justify-end rounded-xl border border-cream-300 bg-white px-4 text-3xl font-semibold tabular-nums">
+      <div dir="ltr" className="flex h-14 items-center justify-end rounded-xl border border-cream-300 bg-surface px-4 text-3xl font-semibold tabular-nums">
         {text || '0'} <span className="ms-2 text-lg text-ink-soft">{tr("DT")}</span>
       </div>
       {quick && quick.length > 0 && (
@@ -228,7 +245,7 @@ export function AmountPad({ value, onChange, quick }: { value: number; onChange:
           <button
             key={k}
             onClick={() => press(k)}
-            className="flex h-14 items-center justify-center rounded-xl border border-cream-200 bg-white text-xl font-medium active:bg-cream-200"
+            className="flex h-14 items-center justify-center rounded-xl border border-cream-200 bg-surface text-xl font-medium active:bg-cream-200"
           >
             {k === 'del' ? <Delete size={22} /> : k}
           </button>
@@ -279,7 +296,7 @@ export function MoneyInput({ value, onChange, className = '' }: { value: number;
 
 export function Qty({ value, onChange, min = 0, max }: { value: number; onChange: (v: number) => void; min?: number; max?: number }) {
   return (
-    <div className="inline-flex items-center rounded-xl border border-cream-300 bg-white">
+    <div className="inline-flex items-center rounded-xl border border-cream-300 bg-surface">
       <button className="h-11 w-11 text-xl font-semibold disabled:opacity-30" disabled={value <= min} onClick={() => onChange(value - 1)}>
         −
       </button>

@@ -14,7 +14,7 @@ import { tr } from '../i18n';
 type TableStatus = 'libre' | 'occupee' | 'addition' | 'reservee';
 
 const STATUS_STYLE: Record<TableStatus, { card: string; pill: string; label: string }> = {
-  libre: { card: 'border-cream-300 bg-white', pill: 'bg-emerald-100 text-emerald-800', get label() { return tr("Libre"); } },
+  libre: { card: 'border-cream-300 bg-surface', pill: 'bg-emerald-100 text-emerald-800', get label() { return tr("Libre"); } },
   occupee: { card: 'border-rust-300 bg-rust-50', pill: 'bg-rust-600 text-white', get label() { return tr("Occupée"); } },
   addition: { card: 'border-sky-400 bg-sky-50', pill: 'bg-sky-600 text-white', get label() { return tr("Addition demandée"); } },
   reservee: { card: 'border-violet-300 border-dashed bg-violet-50', pill: 'bg-violet-600 text-white', get label() { return tr("Réservée"); } },
@@ -128,7 +128,7 @@ export default function Floor() {
               {STATUS_STYLE[s].label} · {counts[s]}
             </Badge>
           ))}
-          <Badge className="bg-white px-3 py-1 text-sm text-ink-soft">
+          <Badge className="bg-surface px-3 py-1 text-sm text-ink-soft">
             {tr("Occupation")} {tables.length ? Math.round(((counts.occupee + counts.addition) / tables.length) * 100) : 0} %
           </Badge>
         </div>
@@ -152,7 +152,7 @@ export default function Floor() {
                     >
                       <div className="flex items-start justify-between gap-1">
                         <span className="font-display text-[26px] leading-none font-bold text-ink">{t.label}</span>
-                        {tableOrders.length > 1 && <span className="rounded-full bg-ink px-1.5 text-[11px] font-semibold text-white">×{tableOrders.length}</span>}
+                        {tableOrders.length > 1 && <span className="rounded-full bg-night px-1.5 text-[11px] font-semibold text-white">×{tableOrders.length}</span>}
                       </div>
                       <span className={`mt-1.5 w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.pill}`}>{st.label}</span>
                       <div className="flex-1" />
@@ -191,7 +191,7 @@ export default function Floor() {
           {takeaway.length === 0 && <p className="text-sm text-ink-soft">{tr("Aucune commande à emporter.")}</p>}
           <div className="space-y-2">
             {takeaway.map((o) => (
-              <button key={o.id} onClick={() => openOrder(o)} className="flex w-full items-center justify-between rounded-xl border border-cream-200 bg-white px-3 py-2.5 text-start">
+              <button key={o.id} onClick={() => openOrder(o)} className="flex w-full items-center justify-between rounded-xl border border-cream-200 bg-surface px-3 py-2.5 text-start">
                 <span>
                   <span className="block text-sm font-semibold">{orderLabel(o, tables)}</span>
                   <span className="text-xs text-ink-soft">
@@ -210,7 +210,7 @@ export default function Floor() {
           {todayResa.length === 0 && <p className="text-sm text-ink-soft">{tr("Aucune réservation à venir.")}</p>}
           <div className="space-y-2">
             {todayResa.map((r) => (
-              <div key={r.id} className="rounded-xl border border-cream-200 bg-white px-3 py-2 text-sm">
+              <div key={r.id} className="rounded-xl border border-cream-200 bg-surface px-3 py-2 text-sm">
                 <div className="flex justify-between font-semibold">
                   <span>
                     {r.time} · {r.name}
@@ -242,7 +242,7 @@ export default function Floor() {
                   setChooser(null);
                   openOrder(o);
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-cream-300 bg-white px-4 py-3 text-start active:bg-cream-100"
+                className="flex w-full items-center justify-between rounded-xl border border-cream-300 bg-surface px-4 py-3 text-start active:bg-cream-100"
               >
                 <span>
                   <span className="block font-semibold">{tr("Commande #")}{o.number}</span>

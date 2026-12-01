@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Download, Pencil, Plus, Printer, RotateCcw, Save, Upload } from 'lucide-react';
+import { Download, Moon, Pencil, Plus, Printer, RotateCcw, Save, Sun, SunMoon, Upload } from 'lucide-react';
+import { useTheme, type ThemePref } from '../lib/theme';
 import { useApp } from '../store/store';
 import { askConfirm, toast } from '../store/ui';
 import { Badge, Button, Card, Field, IconButton, Modal, NumberInput, PageHeader, Segmented, Toggle, inputCls } from '../components/ui';
@@ -24,6 +25,25 @@ const Section = ({ title, desc, children }: { title: string; desc?: string; chil
     {children}
   </Card>
 );
+
+/** Apparence de cet appareil (chaque tablette garde son choix) */
+function AppearanceSection() {
+  const { pref, setPref } = useTheme();
+  return (
+    <Section title={tr('Apparence de cet appareil')} desc={tr('Le mode sombre repose les yeux le soir et dans les salles peu éclairées.')}>
+      <Segmented<ThemePref>
+        value={pref}
+        onChange={setPref}
+        options={[
+          { value: 'light', label: <><Sun size={16} /> {tr('Clair')}</> },
+          { value: 'dark', label: <><Moon size={16} /> {tr('Sombre')}</> },
+          { value: 'auto', label: <><SunMoon size={16} /> {tr('Automatique')}</> },
+        ]}
+      />
+      <p className="mt-3 text-xs text-ink-soft">{tr('« Automatique » suit le réglage de la tablette. Le bouton soleil / lune en haut de l’écran change aussi le thème.')}</p>
+    </Section>
+  );
+}
 
 export default function SettingsPage() {
   const settings = useApp((s) => s.settings);
@@ -54,6 +74,7 @@ export default function SettingsPage() {
       />
       <div className="grid gap-4 xl:grid-cols-2">
         <DeviceSection />
+        <AppearanceSection />
         <MailSection />
         <Section title={tr("Établissement")} desc={tr("En-tête des tickets et factures")}>
           <div className="grid grid-cols-2 gap-4">
@@ -108,7 +129,7 @@ export default function SettingsPage() {
                   onClick={() =>
                     set('happyHour', { ...s.happyHour, categoryIds: on ? s.happyHour.categoryIds.filter((x) => x !== c.id) : [...s.happyHour.categoryIds, c.id] })
                   }
-                  className={`rounded-full border px-3 py-1.5 text-sm ${on ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-white'}`}
+                  className={`rounded-full border px-3 py-1.5 text-sm ${on ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-surface'}`}
                 >
                   {c.name}
                 </button>
@@ -189,7 +210,7 @@ function TablesSection() {
             {tables
               .filter((t) => t.zone === z)
               .map((t) => (
-                <button key={t.id} onClick={() => setEdit(t)} className="rounded-xl border border-cream-300 bg-white px-3 py-2 text-sm font-medium">
+                <button key={t.id} onClick={() => setEdit(t)} className="rounded-xl border border-cream-300 bg-surface px-3 py-2 text-sm font-medium">
                   {t.label} <span className="text-xs text-ink-soft">· {t.seats}{tr("p")}</span>
                 </button>
               ))}
@@ -280,7 +301,7 @@ function BackupSection() {
         >
           {tr("Télécharger une sauvegarde")}
         </Button>
-        <label className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-xl border border-cream-300 bg-white px-4 text-[15px] font-medium">
+        <label className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-xl border border-cream-300 bg-surface px-4 text-[15px] font-medium">
           <Upload size={18} /> {tr("Restaurer un fichier")}
           <input
             type="file"

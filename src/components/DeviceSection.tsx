@@ -133,7 +133,7 @@ export function DeviceSection() {
             {sync.devices.length === 0 && <p className="text-ink-soft">{device.enabled ? tr("Aucun pour le moment.") : tr("Synchronisation inactive sur cet appareil.")}</p>}
             <div className="space-y-1.5">
               {sync.devices.map((d) => (
-                <div key={d.deviceId} className="flex items-center justify-between rounded-xl border border-cream-200 bg-white px-3 py-2">
+                <div key={d.deviceId} className="flex items-center justify-between rounded-xl border border-cream-200 bg-surface px-3 py-2">
                   <span className="font-medium">
                     {d.name} {d.deviceId === device.deviceId && <span className="text-xs text-rust-600">{tr("(cet appareil)")}</span>}
                   </span>

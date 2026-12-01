@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useSync } from '../sync/client';
 import { LangSwitch } from './LangSwitch';
+import { ThemeToggle } from './ThemeToggle';
 import { tr } from '../i18n';
 import { orderLabel } from '../lib/labels';
 import { STATION_LABEL } from '../lib/permissions';
@@ -154,14 +155,15 @@ export function Layout({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print flex h-16 shrink-0 items-center gap-3 border-b border-cream-200 bg-cream-50/80 px-5 backdrop-blur">
-          <div className="font-display text-xl font-bold tracking-wide text-rust-700">{tr("DA COFFEE")}</div>
-          <div className="ms-2 text-lg font-medium text-ink-soft tabular-nums">{time(now)}</div>
+          <div className="hidden font-display text-xl font-bold tracking-wide whitespace-nowrap text-rust-700 xl:block">{tr("DA COFFEE")}</div>
+          <div className="text-lg font-medium text-ink-soft tabular-nums xl:ms-2">{time(now)}</div>
           <div className="flex-1" />
-          <LangSwitch compact />
           <SyncBadge />
           {can(user, 'cashout') || can(user, 'cash') ? (
             <Badge className={cashOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}>{cashOpen ? tr("Ma caisse ouverte") : tr("Ma caisse fermée")}</Badge>
           ) : null}
+          <LangSwitch compact />
+          <ThemeToggle />
 
           <div className="relative">
             <button
@@ -175,7 +177,7 @@ export function Layout({ children }: { children: ReactNode }) {
               )}
             </button>
             {bellOpen && (
-              <div className="absolute top-12 end-0 z-40 w-96 overflow-hidden rounded-2xl border border-cream-200 bg-white shadow-xl animate-pop">
+              <div className="absolute top-12 end-0 z-40 w-96 overflow-hidden rounded-2xl border border-cream-200 bg-surface shadow-xl animate-pop">
                 <div className="flex items-center justify-between border-b border-cream-200 px-4 py-3">
                   <span className="font-semibold">{tr("Commandes prêtes")}</span>
                   {myNotifs.length > 0 && (
@@ -207,15 +209,15 @@ export function Layout({ children }: { children: ReactNode }) {
             )}
           </div>
 
-          <div className="flex items-center gap-3 rounded-xl border border-cream-200 bg-white py-1.5 pe-1.5 ps-2">
+          <div className="flex items-center gap-3 rounded-xl border border-cream-200 bg-surface py-1.5 pe-1.5 ps-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-rust-100 text-sm font-semibold text-rust-700">{initials(user.name)}</span>
             <div className="leading-tight">
               <div className="text-sm font-semibold">{user.name}</div>
-              <div className="text-[11px] text-ink-soft">{ROLE_LABEL[user.role]}</div>
+              <div className="max-w-28 truncate text-[11px] text-ink-soft">{ROLE_LABEL[user.role]}</div>
             </div>
             <button
               onClick={() => logout()}
-              className="ms-1 flex h-10 items-center gap-2 rounded-lg bg-ink px-3 text-sm font-medium text-white hover:bg-ink/90"
+              className="ms-1 flex h-10 items-center gap-2 rounded-lg bg-night px-3 text-sm font-medium text-white hover:brightness-110"
               title={tr("Verrouiller la tablette")}
             >
               <Lock size={16} /> {tr("Verrouiller")}

@@ -95,7 +95,7 @@ export function MailSection() {
             {status.recipients.length === 0 && <p className="mb-3 text-sm text-ink-soft">{tr('Aucune adresse validée pour l’instant.')}</p>}
             <div className="mb-3 space-y-1.5">
               {status.recipients.map((r) => (
-                <div key={r.email} className="flex items-center gap-3 rounded-xl border border-cream-200 bg-white px-3 py-2">
+                <div key={r.email} className="flex items-center gap-3 rounded-xl border border-cream-200 bg-surface px-3 py-2">
                   <MailCheck size={18} className="text-emerald-600" />
                   <span className="flex-1 font-medium">{r.email}</span>
                   <span className="text-xs text-ink-soft">{tr('validée le {0}', [dateTime(r.verifiedAt)])}</span>

@@ -35,7 +35,7 @@ export function Dialogs() {
           <div
             key={t.id}
             className={`pointer-events-auto flex max-w-md items-center gap-3 rounded-xl px-4 py-3 text-[15px] text-white shadow-xl animate-pop ${
-              t.kind === 'error' ? 'bg-red-600' : t.kind === 'info' ? 'bg-ink' : 'bg-emerald-600'
+              t.kind === 'error' ? 'bg-red-600' : t.kind === 'info' ? 'bg-night' : 'bg-emerald-600'
             }`}
           >
             {t.kind === 'error' ? <XCircle size={20} /> : t.kind === 'info' ? <Info size={20} /> : <CheckCircle2 size={20} />}
@@ -72,7 +72,7 @@ function ReasonDialog() {
             <button
               key={o}
               onClick={() => setText(o)}
-              className={`rounded-full border px-4 py-2 text-sm ${text === o ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-white'}`}
+              className={`rounded-full border px-4 py-2 text-sm ${text === o ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-surface'}`}
             >
               {o}
             </button>

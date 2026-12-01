@@ -14,7 +14,7 @@ export function LangSwitch({ compact = false }: { compact?: boolean }) {
           onClick={() => setLang(l.id)}
           title={l.label}
           className={`h-9 min-w-10 rounded-lg px-2.5 text-sm font-semibold transition-colors ${
-            lang === l.id ? 'bg-white text-rust-700 shadow-sm' : 'text-ink-soft hover:text-ink'
+            lang === l.id ? 'bg-surface text-rust-700 shadow-sm' : 'text-ink-soft hover:text-ink'
           }`}
         >
           {compact ? l.short : l.label}

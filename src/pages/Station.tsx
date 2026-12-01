@@ -89,7 +89,7 @@ export default function StationPage() {
       <div className="flex flex-wrap items-center gap-3 border-b border-cream-200 bg-cream-50 px-6 py-4">
         <Icon size={28} className="text-rust-600" />
         <h1 className="font-display text-3xl font-semibold">{tr("Poste")} {STATION_LABEL[station]}</h1>
-        <Badge className="bg-stone-700 px-3 py-1 text-sm text-white">{tickets.length} {tr("à préparer")}</Badge>
+        <Badge className="bg-night px-3 py-1 text-sm text-white">{tickets.length} {tr("à préparer")}</Badge>
         <div className="flex-1" />
         {low.length > 0 && (
           <button onClick={() => navigate('/stock')} className="flex items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
@@ -110,7 +110,7 @@ export default function StationPage() {
             const age = now - t.sentAt;
             const ageCls = age > 20 * 60000 ? 'text-red-600' : age > 10 * 60000 ? 'text-amber-600' : 'text-ink-soft';
             return (
-              <div key={t.key} className={`overflow-hidden rounded-2xl border-2 bg-white shadow-sm ${age > 20 * 60000 ? 'border-red-400' : 'border-cream-200'}`}>
+              <div key={t.key} className={`overflow-hidden rounded-2xl border-2 bg-surface shadow-sm ${age > 20 * 60000 ? 'border-red-400' : 'border-cream-200'}`}>
                 <div className="flex items-start justify-between border-b border-cream-100 px-4 py-3">
                   <div>
                     <div className="text-xl font-bold">{orderLabel(t.order, tables)}</div>
@@ -159,7 +159,7 @@ export default function StationPage() {
               <button
                 key={t.key}
                 onClick={() => setLinesStatus(t.order.id, t.lines.map((l) => l.id), 'en_attente')}
-                className="flex shrink-0 items-center gap-2 rounded-xl border border-cream-300 bg-white px-3 py-2 text-sm"
+                className="flex shrink-0 items-center gap-2 rounded-xl border border-cream-300 bg-surface px-3 py-2 text-sm"
               >
                 <RotateCcw size={14} className="text-ink-soft" />
                 <span className="font-semibold">{orderLabel(t.order, tables)}</span>

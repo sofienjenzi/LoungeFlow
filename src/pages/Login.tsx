@@ -10,6 +10,7 @@ import { duration, initials, time } from '../lib/format';
 import { workedMs } from '../lib/reports';
 import { locale } from '../i18n';
 import { LangSwitch } from '../components/LangSwitch';
+import { ThemeToggle } from '../components/ThemeToggle';
 import type { User } from '../types';
 import { tr } from '../i18n';
 
@@ -66,30 +67,31 @@ export default function Login() {
   return (
     <div className="flex h-full">
       {/* Panneau marque */}
-      <div className="relative hidden w-[38%] flex-col justify-between overflow-hidden bg-rust-600 p-10 text-cream-100 lg:flex">
-        <div className="pointer-events-none absolute -end-24 -bottom-24 h-96 w-96 rounded-full bg-rust-500/40" />
-        <div className="pointer-events-none absolute -top-16 -start-16 h-64 w-64 rounded-full bg-rust-700/50" />
+      <div className="relative hidden w-[38%] flex-col justify-between overflow-hidden bg-rust-600 p-10 text-white lg:flex dark:bg-[#3a1d17]">
+        <div className="pointer-events-none absolute -end-24 -bottom-24 h-96 w-96 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -top-16 -start-16 h-64 w-64 rounded-full bg-black/10" />
         <div className="relative">
-          <div className="font-display text-[110px] leading-none font-bold tracking-tighter text-cream-50">{tr("DA")}</div>
+          <div className="font-display text-[110px] leading-none font-bold tracking-tighter text-white">{tr("DA")}</div>
           <div className="mt-2 font-display text-2xl tracking-[0.25em]">{tr("COFFEE")}</div>
-          <div className="mt-1 text-sm tracking-[0.3em] text-cream-200/80 uppercase">{tr("Café · Restaurant · Lounge")}</div>
+          <div className="mt-1 text-sm tracking-[0.3em] text-white/70 uppercase">{tr("Café · Restaurant · Lounge")}</div>
         </div>
         <div className="relative">
           <div className="text-6xl font-light tabular-nums">{time(now)}</div>
-          <div className="mt-1 text-lg capitalize text-cream-200">
+          <div className="mt-1 text-lg capitalize text-white/80">
             {new Date(now).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })}
           </div>
-          <div className="mt-6 flex items-center gap-2 text-sm text-cream-200">
+          <div className="mt-6 flex items-center gap-2 text-sm text-white/80">
             <UserCheck size={18} /> {presentCount} {tr("employé(s) en service")}
           </div>
-          <p className="mt-8 font-display text-xl italic text-cream-100/90">{tr("Votre moment de douceur commence ici")}</p>
+          <p className="mt-8 font-display text-xl italic text-white/90">{tr("Votre moment de douceur commence ici")}</p>
         </div>
       </div>
 
       {/* Zone de connexion */}
       <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 py-8">
-        <div className="mb-4 flex w-full justify-end">
+        <div className="mb-4 flex w-full items-center justify-end gap-2">
           <LangSwitch />
+          <ThemeToggle />
         </div>
         <Segmented
           value={mode}
@@ -115,11 +117,11 @@ export default function Login() {
                   <button
                     key={u.id}
                     onClick={() => setSelected(u)}
-                    className="flex flex-col items-center gap-2 rounded-2xl border border-cream-200 bg-white p-4 shadow-sm transition active:scale-[0.98] active:bg-cream-100"
+                    className="flex flex-col items-center gap-2 rounded-2xl border border-cream-200 bg-surface p-4 shadow-sm transition active:scale-[0.98] active:bg-cream-100"
                   >
                     <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-rust-100 text-xl font-semibold text-rust-700">
                       {initials(u.name)}
-                      {duty && <span className="absolute end-0 bottom-0 h-4 w-4 rounded-full border-2 border-white bg-emerald-500" />}
+                      {duty && <span className="absolute end-0 bottom-0 h-4 w-4 rounded-full border-2 border-surface bg-emerald-500" />}
                     </span>
                     <span className="font-semibold">{u.name}</span>
                     <span className="text-xs text-ink-soft">{ROLE_LABEL[u.role]}</span>

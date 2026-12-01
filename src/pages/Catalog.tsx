@@ -251,7 +251,7 @@ function ProductForm({ value, onClose }: { value: Product; onClose: () => void }
         <Field label={tr("Photo")}>
           <div className="flex items-center gap-3">
             {p.image && <img src={p.image} alt="" className="h-12 w-12 rounded-lg object-cover" />}
-            <label className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-xl border border-cream-300 bg-white px-4 text-sm">
+            <label className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-xl border border-cream-300 bg-surface px-4 text-sm">
               <ImagePlus size={18} /> {p.image ? tr("Changer") : tr("Ajouter")}
               <input
                 type="file"
@@ -282,7 +282,7 @@ function ProductForm({ value, onClose }: { value: Product; onClose: () => void }
                 <button
                   key={g.id}
                   onClick={() => setP({ ...p, optionGroupIds: on ? p.optionGroupIds.filter((x) => x !== g.id) : [...p.optionGroupIds, g.id] })}
-                  className={`rounded-full border px-3.5 py-2 text-sm ${on ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-white'}`}
+                  className={`rounded-full border px-3.5 py-2 text-sm ${on ? 'border-rust-600 bg-rust-50 text-rust-700' : 'border-cream-300 bg-surface'}`}
                 >
                   {dn(g)}
                 </button>

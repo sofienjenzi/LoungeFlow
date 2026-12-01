@@ -42,7 +42,7 @@ export function ReportDetailsPanel({ invoices, include, onInclude }: { invoices:
   const total = rows.reduce((s, r) => s + r.amount, 0);
 
   return (
-    <div className="rounded-2xl border border-cream-200 bg-white p-4">
+    <div className="rounded-2xl border border-cream-200 bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold">{tr('Détail des ventes')}</span>
         <Segmented
@@ -53,7 +53,7 @@ export function ReportDetailsPanel({ invoices, include, onInclude }: { invoices:
       </div>
       <div className="max-h-64 overflow-y-auto">
         <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-white text-xs text-ink-soft uppercase">
+          <thead className="sticky top-0 bg-surface text-xs text-ink-soft uppercase">
             <tr>
               <th className="py-1.5 text-start">{detailTitle(tab)}</th>
               <th className="py-1.5 text-end">{tab === 'waiters' ? tr('Tickets') : tr('Qté')}</th>

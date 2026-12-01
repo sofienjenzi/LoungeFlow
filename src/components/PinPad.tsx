@@ -59,7 +59,7 @@ export function PinPad({ onComplete, error, disabled }: { onComplete: (pin: stri
             onClick={() => press(k)}
             disabled={disabled}
             className={`flex h-16 items-center justify-center rounded-2xl text-2xl font-medium transition-colors select-none ${
-              k === 'C' || k === 'del' ? 'text-ink-soft active:bg-cream-200' : 'border border-cream-200 bg-white shadow-sm active:bg-cream-200'
+              k === 'C' || k === 'del' ? 'text-ink-soft active:bg-cream-200' : 'border border-cream-200 bg-surface shadow-sm active:bg-cream-200'
             }`}
           >
             {k === 'del' ? <Delete size={26} /> : k}

@@ -6,6 +6,8 @@ Le catalogue est pré-rempli à partir du menu DA (≈ 130 articles, prix en DT,
 
 **Langues** : français, anglais et arabe (affichage de droite à gauche). Le choix se fait sur l’écran de connexion ou dans l’en-tête (FR / EN / ع), pour chaque appareil. Les noms du menu sont traduits ; ils se modifient dans Catalogue (« Nom en anglais », « Nom en arabe »).
 
+**Mode sombre** : bouton soleil / lune dans l’en-tête et sur l’écran de connexion, pour chaque appareil. Dans Réglages › Apparence de cet appareil, « Automatique » suit le réglage de la tablette. Les tickets et les impressions restent toujours en clair.
+
 **Plan de salle** : tables 1 à 40 en salle, 41 à 60 en terrasse, et 2 salons VIP (modifiable dans Réglages › Plan de salle).
 
 **Service simplifié** :
@@ -155,7 +157,7 @@ Pour arrêter les services sans supprimer les données : `docker compose down`. 
 | 6. Stock | Stock | Décrément automatique à chaque envoi, alertes, entrées (BL, fournisseur, coût moyen), sorties (perte, casse, conso, offert), inventaire avec écarts, consommables chicha |
 | 7. Personnel | Personnel | Pointage PIN (arrivée, pause, départ), shifts matin / soir / nuit, planning hebdo, retards, absences, heures sup., congés, rapport et export paie |
 | 8. Traçabilité | Historique | Journal de toutes les actions, historique commandes / factures filtrable, aucune vente supprimée (annulation avec motif) |
-| 9. Rapports | Rapports | CA jour / semaine / mois, par catégorie, par serveur, top / flop produits, marges, modes de paiement, heures de pointe, occupation des tables, masse salariale, export Excel (CSV) et PDF (impression) |
+| 9. Rapports | Tableau de bord | L’essentiel d’abord (ventes et évolution, tickets, produit star, points à surveiller), puis un onglet à la fois : Résumé (ventes par heure ou par jour, paiements, meilleures ventes), Produits (plus / moins vendus, catégories, familles), Équipe (ventes par serveur, présence, masse salariale), Finances (marges, coût matière, TVA) ; export Excel (CSV) et PDF (impression) |
 
 ## Installation sur la tablette
 

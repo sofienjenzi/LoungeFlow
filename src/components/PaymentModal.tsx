@@ -238,7 +238,7 @@ export function PaymentModal({
                   const max = l.qty - l.paidQty;
                   const q = items[l.id] ?? 0;
                   return (
-                    <div key={l.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${q > 0 ? 'border-rust-300 bg-rust-50' : 'border-cream-200 bg-white'}`}>
+                    <div key={l.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${q > 0 ? 'border-rust-300 bg-rust-50' : 'border-cream-200 bg-surface'}`}>
                       <button
                         className="min-w-0 flex-1 text-start"
                         onClick={() => {
@@ -280,7 +280,7 @@ export function PaymentModal({
               </div>
             )}
 
-            <div className="mt-6 rounded-2xl bg-ink p-5 text-white">
+            <div className="mt-6 rounded-2xl bg-night p-5 text-white">
               <div className="text-sm text-white/70">{tr("Montant à encaisser")}</div>
               <div className="text-4xl font-bold tabular-nums">{money(due)}</div>
               {mode === 'amount' && persons > 1 && <div className="mt-1 text-sm text-white/70">{tr("1 part sur")} {persons}</div>}
@@ -290,7 +290,7 @@ export function PaymentModal({
               <div className="mt-4 space-y-2">
                 <div className="text-sm font-medium text-ink-soft">{tr("Paiement mixte")}</div>
                 {tenders.map((t, i) => (
-                  <div key={i} className="flex items-center justify-between rounded-xl border border-cream-200 bg-white px-3 py-2">
+                  <div key={i} className="flex items-center justify-between rounded-xl border border-cream-200 bg-surface px-3 py-2">
                     <span className="flex items-center gap-2">
                       {METHOD_ICON[t.method]} {PAYMENT_LABEL[t.method]}
                     </span>
@@ -318,7 +318,7 @@ export function PaymentModal({
                     setEntry(0);
                   }}
                   className={`flex h-20 flex-col items-center justify-center gap-1 rounded-xl border text-sm font-medium ${
-                    method === m ? 'border-rust-600 bg-rust-600 text-white' : 'border-cream-300 bg-white'
+                    method === m ? 'border-rust-600 bg-rust-600 text-white' : 'border-cream-300 bg-surface'
                   }`}
                 >
                   {METHOD_ICON[m]}
