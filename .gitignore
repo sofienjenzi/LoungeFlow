@@ -18,3 +18,4 @@ __pycache__/
 *.pyc
 mlruns/
 desktop/server.bundle.cjs
+sauvegardes-externes/

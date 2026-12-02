@@ -17,13 +17,14 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { createAppState, migrateData, pickData, SYNCED_ACTIONS, type AppState, type SyncedAction } from '../src/store/core';
+import { createAppState, migrateData, pickData, STORE_KEY, SYNCED_ACTIONS, type AppState, type SyncedAction } from '../src/store/core';
 import { runInCtx, type ActionCtx } from '../src/store/ctx';
 import type { CashSession, ZReport } from '../src/types';
 import { createMailer } from './mail';
 import { xReportMail, zReportMail } from './reportEmail';
 import { openPgStorage, type PgStorage } from './storage-pg';
 import { createDeviceRegistry } from './devices';
+import { checkFolder, createExternalBackup } from './external-backup';
 import { sameHash } from '../src/lib/pin';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
@@ -80,6 +81,33 @@ const ACTIONS = new Set<string>(SYNCED_ACTIONS);
 let serverId: string = randomUUID();
 let seq = 0;
 let acks: Record<string, number> = {};
+
+/** Copie complète hors du PC (même format que « Télécharger une sauvegarde ») */
+const externalBackup = createExternalBackup(DATA_DIR, {
+  payload: () => JSON.stringify({ app: STORE_KEY, version: 1, exportedAt: new Date().toISOString(), data: pickData(store.getState()) }),
+  seq: () => seq,
+  envDir: process.env.EXTERNAL_BACKUP_DIR,
+});
+let backupAlerted = false;
+
+/** Lance la sauvegarde externe ; en cas d'échec, les tablettes sont prévenues (une fois par série d'échecs) */
+function runExternalBackup(reason: string) {
+  if (!externalBackup.status().configured) return Promise.resolve(null);
+  return externalBackup.run(reason).then((r) => {
+    if (r.ok) {
+      backupAlerted = false;
+      console.log(`💾 Sauvegarde externe (${reason}) : ${r.file}`);
+    } else {
+      console.error(`Sauvegarde externe impossible (${reason}) :`, r.error);
+      if (!backupAlerted) {
+        backupAlerted = true;
+        serverAction('log', ['Sauvegarde externe impossible', `${reason} – ${r.error}`]);
+        notice('error', 'Sauvegarde externe impossible : {0}', [r.error]);
+      }
+    }
+    return r;
+  });
+}
 
 interface Applied {
   type: 'applied';
@@ -256,8 +284,10 @@ function commit(deviceId: string, clientSeq: number, name: SyncedAction, args: u
   pgStore?.appendAction(seq, line);
   for (const other of clients) if (other.ready) send(other, line);
   // Clôture de journée : état complet tout de suite dans PostgreSQL (le service de prévisions le lit)
-  if (name === 'closeDay' && !error) writeSnapshot(true);
-  else scheduleSnapshot();
+  if (name === 'closeDay' && !error) {
+    writeSnapshot(true);
+    void runExternalBackup('Clôture de journée (Z)');
+  } else scheduleSnapshot();
   syncActionsTotal[error ? 'error' : 'success']++;
   if (!error) afterAction(name, result);
 }
@@ -378,6 +408,19 @@ function serveMetrics(res: http.ServerResponse) {
     '# HELP process_heap_total_bytes Process heap allocated in bytes.',
     '# TYPE process_heap_total_bytes gauge',
     `process_heap_total_bytes ${memory.heapTotal}`,
+    ...(() => {
+      const b = externalBackup.status();
+      if (!b.configured) return [];
+      const failing = !!b.lastError && (!b.lastSuccess || b.lastError.at > b.lastSuccess.at);
+      return [
+        '# HELP da_coffee_backup_last_success_timestamp_seconds Last successful external backup (Unix time).',
+        '# TYPE da_coffee_backup_last_success_timestamp_seconds gauge',
+        `da_coffee_backup_last_success_timestamp_seconds ${Math.floor((b.lastSuccess?.at ?? 0) / 1000)}`,
+        '# HELP da_coffee_backup_failing 1 when the latest external backup attempt failed.',
+        '# TYPE da_coffee_backup_failing gauge',
+        `da_coffee_backup_failing ${failing ? 1 : 0}`,
+      ];
+    })(),
     ...(pgStore
       ? [
           '# HELP da_coffee_postgres_pending_writes PostgreSQL writes waiting in the queue.',
@@ -457,6 +500,57 @@ async function handleDevicesApi(req: http.IncomingMessage, res: http.ServerRespo
       for (const c of clients) if (c.deviceId === id && !c.local) c.ws.close(4401, 'appareil retiré');
       serverAction('log', ['Appareil retiré', id]);
       return reply(200, { ok: true });
+    }
+    return reply(404, { error: 'Inconnu' });
+  } catch (e) {
+    return reply(400, { error: (e as Error).message });
+  }
+}
+
+// ---------------------------------------------------------------------------- Sauvegarde externe (réglages : admin)
+/** Dossiers synchronisés présents sur ce PC (OneDrive, Google Drive) : proposés dans les réglages */
+function backupSuggestions() {
+  const candidates = [
+    process.env.OneDriveCommercial, process.env.OneDriveConsumer, process.env.OneDrive,
+    'G:\\Mon Drive', 'G:\\My Drive', path.join(os.homedir(), 'Google Drive'), path.join(os.homedir(), 'Dropbox'),
+  ].filter((p): p is string => !!p && fs.existsSync(p));
+  return [...new Set(candidates)].map((p) => path.join(p, 'Sauvegardes DA Coffee'));
+}
+
+async function handleBackupApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+  const reply = (status: number, body: unknown) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  try {
+    if (!authorized(req)) return reply(401, { error: 'Appareil non associé', auth: true });
+    if (route === '/api/backup/status' && req.method === 'GET') return reply(200, { ...externalBackup.status(), suggestions: backupSuggestions() });
+    if (req.method !== 'POST') return reply(405, { error: 'Méthode non autorisée' });
+    const body = await readJson(req);
+    const ip = clientIp(req);
+    if (route === '/api/backup/run') {
+      checkRole(ip, body.userId, body.pinHash, ['admin', 'gerant'], 'Réservé au gérant ou à l’administrateur');
+      const r = await runExternalBackup('Demandée depuis les réglages');
+      if (!r) return reply(400, { error: 'Aucun dossier de sauvegarde externe' });
+      return reply(r.ok ? 200 : 400, r.ok ? { ...externalBackup.status() } : { error: r.error });
+    }
+    checkAdmin(ip, body.userId, body.pinHash);
+    if (route === '/api/backup/test') {
+      const r = checkFolder(String(body.dir ?? ''));
+      return reply(r.ok ? 200 : 400, r.ok ? r : { error: r.error });
+    }
+    if (route === '/api/backup/config') {
+      await externalBackup.configure({
+        dir: String(body.dir ?? ''),
+        keep: Number(body.keep) || undefined,
+        intervalHours: Number(body.intervalHours) || undefined,
+        encrypt: body.encrypt === true,
+        password: typeof body.password === 'string' && body.password ? body.password : undefined,
+      });
+      serverAction('log', ['Sauvegarde externe configurée', String(body.dir ?? '') || 'désactivée']);
+      // Premier essai tout de suite : l'administrateur voit le résultat
+      if (externalBackup.status().configured) await runExternalBackup('Premier essai');
+      return reply(200, externalBackup.status());
     }
     return reply(404, { error: 'Inconnu' });
   } catch (e) {
@@ -574,6 +668,10 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     }
   }
   const route = req.url?.split('?')[0] ?? '';
+  if (route.startsWith('/api/backup/')) {
+    void handleBackupApi(req, res, route);
+    return;
+  }
   if (route === '/api/pair' || route.startsWith('/api/devices')) {
     void handleDevicesApi(req, res, route);
     return;
@@ -642,6 +740,11 @@ wss.on('connection', (ws, req) => {
     broadcastDevices();
   });
 });
+
+// Sauvegarde externe automatique : vérifiée toutes les 10 minutes (et au démarrage)
+setInterval(() => {
+  if (externalBackup.due()) void runExternalBackup('Automatique');
+}, 10 * 60_000).unref();
 
 setInterval(() => {
   for (const c of clients) {
@@ -733,6 +836,9 @@ async function start() {
     const first = devicesRegistry.issueCode('console', 60 * 60_000);
     console.log(`   Association : aucune tablette associée. Code pour la première : ${first.code} (valable 1 h)`);
   } else console.log(`   Association : ${devicesRegistry.count} appareil(s) associé(s)`);
+  const bk = externalBackup.status();
+  console.log(`   Sauvegarde externe : ${bk.configured ? `${bk.dir}${bk.encrypted ? ' (chiffrée)' : ''}` : 'non configurée (Réglages › Sauvegarde externe)'}`);
+  if (externalBackup.due()) void runExternalBackup('Au démarrage');
   console.log(`   PostgreSQL : ${pgStore ? `oui (état complet toutes les ${PG_SNAPSHOT_MS / 60_000} min + journal à chaque action)` : 'non (fichiers locaux seulement)'}\n`);
   });
 }

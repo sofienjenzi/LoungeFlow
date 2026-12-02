@@ -14,6 +14,7 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import WebSocket from 'ws';
+import { decryptBackup, isEncryptedBackup } from '../src/lib/backup-crypto';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -194,6 +195,56 @@ describe('sécurité', () => {
     for (let i = 0; i < 6; i++) statuses.push((await post(server.base, '/api/pair', { code: '000000', deviceId: `dev-${i}`, name: 'X' })).status);
     assert.deepEqual(statuses.slice(0, 5), [400, 400, 400, 400, 400]);
     assert.equal(statuses[5], 429);
+    await kill(server.child);
+  });
+});
+
+describe('sauvegarde externe', () => {
+  it('copie vérifiée et restaurable, rotation, chiffrement, dossier inutilisable refusé', async () => {
+    const server = await startServer(tmp());
+    const t = await connected(server.port);
+    const users = (t.snapshot.data as { users: { id: string; pinHash: string }[] }).users;
+    const proof = { userId: 'u-admin', pinHash: users.find((u) => u.id === 'u-admin')!.pinHash };
+    const post = (route: string, body: object) =>
+      fetch(`${server.base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...proof, ...body }) });
+    const dest = tmp();
+    const ours = () => fs.readdirSync(dest).filter((f) => f.startsWith('da-coffee-sauvegarde-')).sort();
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // Réglage → premier fichier écrit aussitôt, au format « Restaurer un fichier »
+    const configured = await (await post('/api/backup/config', { dir: dest, keep: 2, intervalHours: 6, encrypt: false })).json();
+    assert.ok(configured.lastSuccess, 'premier essai réussi');
+    const first = JSON.parse(fs.readFileSync(path.join(dest, ours()[0]), 'utf8'));
+    assert.equal(first.app, 'da-coffee-gestion');
+    assert.ok(first.data.orders && first.data.users.length > 0);
+    assert.ok(first.data.users.every((u: Record<string, unknown>) => !('pin' in u)));
+
+    // Rotation : seuls les 2 derniers restent
+    for (let i = 0; i < 2; i++) {
+      await wait(1100);
+      assert.equal((await post('/api/backup/run', {})).status, 200);
+    }
+    assert.equal(ours().length, 2);
+
+    // Chiffrement : illisible sans le mot de passe, identique une fois déchiffré
+    await wait(1100);
+    const enc = await (await post('/api/backup/config', { dir: dest, keep: 5, intervalHours: 6, encrypt: true, password: 'mot-de-passe-solide' })).json();
+    assert.equal(enc.encrypted, true);
+    const newest = ours().at(-1)!;
+    assert.match(newest, /\.dacbak$/);
+    const text = fs.readFileSync(path.join(dest, newest), 'utf8');
+    assert.ok(isEncryptedBackup(text) && !text.includes('u-admin'), 'contenu illisible');
+    const plain = JSON.parse(await decryptBackup(text, 'mot-de-passe-solide'));
+    assert.equal(plain.app, 'da-coffee-gestion');
+    await assert.rejects(decryptBackup(text, 'mauvais'), /Mot de passe incorrect/);
+
+    // Dossier impossible (un fichier à la place d'un dossier) : refusé, réglage conservé
+    const notAFolder = path.join(dest, newest, 'sous-dossier');
+    const refused = await post('/api/backup/config', { dir: notAFolder, keep: 5, intervalHours: 6, encrypt: true });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /Dossier inutilisable/);
+    assert.match(await (await fetch(`${server.base}/metrics`)).text(), /da_coffee_backup_failing 0/);
+    t.close();
     await kill(server.child);
   });
 });

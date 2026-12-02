@@ -278,6 +278,18 @@ Pour arrêter les services sans supprimer les données : `docker compose down`. 
 - **Paramètres › Sauvegarde** : télécharger / restaurer un fichier de sauvegarde. Pensez à en télécharger une régulièrement.
 - Montants stockés en millimes (1 DT = 1000) ; journée de service coupée à 5 h du matin (le service de nuit compte pour la veille).
 
+### Sauvegarde externe (indispensable en production)
+
+Sans elle, toutes les données sont sur un seul PC : panne de disque, vol ou incendie et tout est perdu. **Réglages › Sauvegarde externe** (admin) écrit une copie complète **hors du PC** :
+- **où** : un dossier synchronisé (OneDrive, Google Drive : proposés automatiquement s'ils sont installés), une clé USB ou un NAS (`\\NAS\partage\DA Coffee`) ; le bouton **Tester** vérifie le dossier et l'espace libre ;
+- **quand** : après chaque clôture de journée (Z), et toutes les 3 / 6 / 12 / 24 h d'activité ; au démarrage si la dernière copie est en retard ;
+- **sûre** : chaque fichier est relu et comparé après écriture ; seuls les N derniers sont gardés (7 à 90) ; un échec (clé USB débranchée, disque plein, partage inaccessible) est signalé sur toutes les tablettes et en rouge dans les réglages ;
+- **chiffrée si vous le souhaitez** (recommandé pour un dossier dans le nuage) : AES-256-GCM, clé dérivée du mot de passe (PBKDF2, 300 000 itérations). Le serveur ne garde que la clé dérivée, jamais le mot de passe : **notez-le**, il est demandé pour restaurer et personne ne peut le retrouver.
+
+**Restaurer** (nouveau PC, disque remplacé) : installez l'application, associez-vous comme d'habitude, puis **Réglages › Sauvegarde › Restaurer un fichier** et choisissez le dernier fichier `da-coffee-sauvegarde-….json` (ou `.dacbak`, le mot de passe est alors demandé). La restauration est diffusée à toutes les tablettes. Les tablettes devront être associées de nouveau sur le nouveau serveur, et les réglages d'email refaits (le mot de passe SMTP n'est pas copié).
+
+Avec Docker, le dossier de l'hôte `EXTERNAL_BACKUP_HOST_DIR` (`.env`, par défaut `./sauvegardes-externes`) est monté dans le conteneur et proposé par défaut. Grafana affiche l'âge de la dernière sauvegarde externe (orange après 26 h, rouge après 48 h).
+
 ## À vérifier avant la mise en service
 
 - **Taux de TVA** (19 % par défaut) et service : Paramètres › Taxes, à valider avec votre comptable.
@@ -292,6 +304,7 @@ server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, jou
                mail.ts + reportEmail.ts (rapports X / Z par email, validation des adresses par code)
                storage-pg.ts (PostgreSQL : journal des actions + état complet périodique, reprise)
                devices.ts (association des tablettes : codes, clés, retrait)
+               external-backup.ts (sauvegarde externe : dossier, rotation, vérification, chiffrement)
                demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
 desktop/       main.cjs (application Windows Electron), bundle.mjs (serveur en un fichier), resources/ (icône)
 tests/         core.test.ts (règles métier), server.test.ts (serveur réel, arrêt brutal, reprise PostgreSQL)

@@ -12,6 +12,8 @@ import { listSnapshots, readSnapshot, saveSnapshot, type SnapshotInfo } from '..
 import { uid } from '../lib/id';
 import { DeviceSection } from '../components/DeviceSection';
 import { MailSection } from '../components/MailSection';
+import { ExternalBackupSection } from '../components/ExternalBackupSection';
+import { decryptBackup, isEncryptedBackup } from '../lib/backup-crypto';
 import { detailTitle } from '../components/ReportDetails';
 import { DEFAULT_REPORT_DETAILS, REPORT_DETAIL_KEYS } from '../lib/reports';
 import type { Settings, Table, Zone } from '../types';
@@ -190,6 +192,7 @@ export default function SettingsPage() {
         </Section>
 
         <TablesSection />
+        <ExternalBackupSection />
         <BackupSection />
       </div>
     </div>
@@ -275,7 +278,24 @@ function BackupSection() {
   const importData = useApp((s) => s.importData);
   const resetAll = useApp((s) => s.resetAll);
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([]);
+  // Sauvegarde externe chiffrée : mot de passe demandé avant la restauration
+  const [locked, setLocked] = useState<{ text: string; name: string } | null>(null);
+  const [password, setPassword] = useState('');
+  const [unlockError, setUnlockError] = useState('');
   const refresh = () => listSnapshots().then(setSnaps).catch(() => setSnaps([]));
+  const unlock = async () => {
+    if (!locked) return;
+    try {
+      const json = await decryptBackup(locked.text, password);
+      const name = locked.name;
+      setLocked(null);
+      setPassword('');
+      setUnlockError('');
+      restore(json, name);
+    } catch (e) {
+      setUnlockError(tr((e as Error).message));
+    }
+  };
   useEffect(() => {
     refresh();
   }, []);
@@ -305,12 +325,15 @@ function BackupSection() {
           <Upload size={18} /> {tr("Restaurer un fichier")}
           <input
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,.dacbak"
             className="hidden"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
-              if (f) restore(await f.text(), f.name);
+              if (!f) return;
+              const text = await f.text();
+              if (isEncryptedBackup(text)) setLocked({ text, name: f.name });
+              else restore(text, f.name);
             }}
           />
         </label>
@@ -336,6 +359,28 @@ function BackupSection() {
           </div>
         ))}
       </div>
+      {locked && (
+        <Modal
+          title={tr('Sauvegarde chiffrée')}
+          onClose={() => setLocked(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setLocked(null)}>
+                {tr('Annuler')}
+              </Button>
+              <Button variant="primary" disabled={!password} onClick={unlock}>
+                {tr('Déchiffrer et restaurer')}
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-3 text-sm text-ink-soft">{tr('Saisissez le mot de passe de chiffrement choisi dans « Sauvegarde externe ».')}</p>
+          <Field label={tr('Mot de passe de chiffrement')}>
+            <input className={inputCls} type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && password && unlock()} />
+          </Field>
+          {unlockError && <p className="mt-2 text-sm text-red-700">{unlockError}</p>}
+        </Modal>
+      )}
       <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4">
         <div className="mb-2 flex items-center gap-2 font-medium text-red-800">
           <Badge className="bg-red-600 text-white">{tr("Danger")}</Badge> {tr("Réinitialiser toutes les données")}
