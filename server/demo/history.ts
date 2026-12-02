@@ -24,6 +24,7 @@ import { createAppState, pickData, type AppState } from '../../src/store/core';
 import { runInCtx } from '../../src/store/ctx';
 import { lineAmountFor, orderRemaining, orderTotals } from '../../src/lib/totals';
 import { cashSummary } from '../../src/lib/reports';
+import { hashPin } from '../../src/lib/pin';
 import type { LineOption, OrderLine, PaymentMethod, Product, Station, StockItem, User } from '../../src/types';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
@@ -156,8 +157,8 @@ const SHIFT = { matin: [7, 16], soir: [15, 25.2] } as const;
 function setup(t: number) {
   const base = S().users.find((u) => u.id === 'u-serveur1')!;
   const extra: User[] = [
-    { ...base, id: 'u-serveur3', name: 'Serveur 3', pin: '2424', canCashOut: true, createdAt: t },
-    { ...base, id: 'u-serveur4', name: 'Serveur 4', pin: '2525', canCashOut: true, createdAt: t },
+    { ...base, id: 'u-serveur3', name: 'Serveur 3', pinHash: hashPin('u-serveur3', '2424'), canCashOut: true, createdAt: t },
+    { ...base, id: 'u-serveur4', name: 'Serveur 4', pinHash: hashPin('u-serveur4', '2525'), canCashOut: true, createdAt: t },
   ];
   for (const u of extra) act('u-admin', t, (s) => s.upsertUser(u));
   // Serveur 4 peut annuler, offrir et remiser seul : c'est ce qui rend ses écarts possibles
@@ -237,13 +238,17 @@ interface Episode {
 }
 const episodes: Episode[] = [];
 {
+  // Épisodes répartis sur la période, toujours à l'intérieur (même pour un historique court)
+  const inside = (d: number) => Math.min(DAYS - 1, Math.max(0, d));
   const spans = Math.max(2, Math.round(DAYS / 45));
   for (let i = 0; i < spans; i++) {
-    const from = intBetween(Math.floor((i * DAYS) / spans) + 10, Math.floor(((i + 1) * DAYS) / spans) - 6);
-    episodes.push({ userId: 'u-serveur4', from, to: from + intBetween(1, 3) });
+    const lo = Math.floor((i * DAYS) / spans);
+    const hi = Math.floor(((i + 1) * DAYS) / spans);
+    const from = inside(intBetween(Math.min(lo + 10, hi - 1), Math.max(lo + 10, hi - 6)));
+    episodes.push({ userId: 'u-serveur4', from, to: inside(from + intBetween(1, 3)) });
   }
-  const from = intBetween(20, DAYS - 10);
-  episodes.push({ userId: 'u-serveur2', from, to: from + 1 });
+  const from = inside(intBetween(Math.min(20, DAYS - 2), Math.max(20, DAYS - 10)));
+  episodes.push({ userId: 'u-serveur2', from, to: inside(from + 1) });
 }
 const isAnomalous = (userId: string, dayIdx: number) => episodes.some((e) => e.userId === userId && dayIdx >= e.from && dayIdx <= e.to);
 /** Journées difficiles mais honnêtes (non étiquetées) : un peu plus d'annulations ou une petite erreur de caisse */

@@ -117,6 +117,22 @@ Fonctionnement :
 > Une tablette déjà utilisée seule garde une copie de ses données locales lors de sa première connexion au serveur (Réglages › Sauvegarde). Pour envoyer ces données au serveur, restaurez cette copie : la restauration est diffusée à tous les appareils.
 > Utilisez une seule fenêtre de l’application par appareil.
 
+### Sécurité : association des tablettes et codes PIN
+
+**Seules les tablettes associées accèdent aux données.** Une tablette inconnue qui se connecte au serveur ne reçoit rien : la fenêtre « Associer cette tablette » s’ouvre.
+1. Sur le PC du serveur (ou une tablette déjà associée), connecté en gérant ou admin : **Réglages › Cet appareil › Associer une tablette**. Un code à 6 chiffres s’affiche (valable 10 minutes, une seule fois).
+2. Sur la nouvelle tablette, saisissez ce code. Elle reçoit sa propre clé et se synchronise ; à faire une seule fois par tablette.
+3. Tablette perdue ou remplacée : **Retirer** dans la même liste ; elle est déconnectée immédiatement.
+
+Le PC du serveur lui-même (application Windows, `npm start` ouvert sur ce PC) n’a pas besoin d’être associé. Au tout premier démarrage, le serveur affiche aussi un code dans sa console (« Code pour la première : … », valable 1 h) : c’est utile avec **Docker**, où même le navigateur du PC passe par le réseau (`docker compose logs app`). Cinq codes faux depuis une même adresse bloquent les essais pendant une minute.
+
+**Codes PIN** : ils ne sont plus stockés ni transmis en clair. Chaque PIN devient une empreinte (PBKDF2-SHA256, 20 000 itérations, sel propre à chaque employé), vérifiée sur la tablette, même hors connexion ; à la connexion, seul l’identifiant de l’employé circule. Les PIN existants sont convertis automatiquement à la mise à jour, sur le serveur comme sur chaque tablette. Un PIN à 4 chiffres reste devinable par quelqu’un qui aurait l’empreinte et du temps : c’est l’association qui empêche les données de sortir des appareils autorisés.
+
+Ce qui est protégé par l’association : la synchronisation (`/sync`), les emails (`/api/mail`), les prévisions et les alertes (`/api/ml`), la liste des appareils. Restent publics : l’application elle-même (pour pouvoir s’associer), `/healthz` et `/metrics` (compteurs techniques, sans données de vente). Les échanges sur le Wi-Fi ne sont pas chiffrés (HTTP) : utilisez un Wi-Fi fermé, séparé du Wi-Fi clients.
+
+> **Mise à jour d’une installation existante** : après la mise à jour, chaque tablette doit être associée une fois (le PC du serveur, lui, continue de fonctionner). Les ventes faites entre-temps restent sur la tablette et sont envoyées dès l’association.
+> Développement : `TRUST_LOOPBACK=0` fait traiter le PC lui-même comme une tablette (pour essayer l’association).
+
 ## Prévisions (machine learning)
 
 L’écran **Prévisions** (gérant et admin) montre l’essentiel en clair : ventes prévues aujourd’hui et sur 7 jours (avec une fourchette), quantités à prévoir par produit, articles à commander avant la rupture, et journées inhabituelles à vérifier. L’onglet **Fiabilité** détaille, pour chaque objectif, les modèles comparés et leurs mesures.
@@ -275,6 +291,7 @@ Pour arrêter les services sans supprimer les données : `docker compose down`. 
 server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, journal + sauvegardes, relais /api/ml)
                mail.ts + reportEmail.ts (rapports X / Z par email, validation des adresses par code)
                storage-pg.ts (PostgreSQL : journal des actions + état complet périodique, reprise)
+               devices.ts (association des tablettes : codes, clés, retrait)
                demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
 desktop/       main.cjs (application Windows Electron), bundle.mjs (serveur en un fichier), resources/ (icône)
 tests/         core.test.ts (règles métier), server.test.ts (serveur réel, arrêt brutal, reprise PostgreSQL)
@@ -295,7 +312,7 @@ React 19 · Vite · TypeScript · Tailwind CSS 4 · Zustand · lucide-react.
 
 ## Étapes suivantes possibles
 
-- Accès protégé au serveur (clé d’appareil). Aujourd’hui, tout appareil du réseau Wi-Fi du café peut se connecter : utilisez un Wi-Fi fermé, séparé du Wi-Fi clients.
+- Chiffrement des échanges sur le Wi-Fi (HTTPS avec certificat local), PIN à 6 chiffres pour les responsables.
 - Suivi à distance pour le propriétaire (serveur hébergé en ligne ou tunnel sécurisé).
 - Mode hors ligne complet (service worker) pour recharger l’application sans réseau.
 - Impression ESC/POS directe (sans passer par le navigateur), tiroir-caisse.

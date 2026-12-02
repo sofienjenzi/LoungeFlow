@@ -6,6 +6,7 @@ import {
 import { useSync } from '../sync/client';
 import { LangSwitch } from './LangSwitch';
 import { ThemeToggle } from './ThemeToggle';
+import { openPairing } from './Pairing';
 import { tr } from '../i18n';
 import { orderLabel } from '../lib/labels';
 import { STATION_LABEL } from '../lib/permissions';
@@ -36,9 +37,13 @@ function SyncBadge() {
     online: { cls: 'bg-emerald-100 text-emerald-800', icon: <Wifi size={14} />, text: tr("Synchronisé · {0} appareil{1}", [devices.length, devices.length > 1 ? 's' : '']) },
     connecting: { cls: 'bg-amber-100 text-amber-800', icon: <RefreshCw size={14} className="animate-spin" />, text: tr("Connexion au serveur…") },
     offline: { cls: 'bg-red-100 text-red-700', icon: <WifiOff size={14} />, text: tr("Hors ligne") },
+    unpaired: { cls: 'bg-red-100 text-red-700', icon: <Lock size={14} />, text: tr("Tablette non associée") },
   }[status];
   return (
-    <button onClick={() => can(user, 'settings') && navigate('/parametres')} className="cursor-default">
+    <button
+      onClick={() => (status === 'unpaired' ? openPairing() : can(user, 'settings') && navigate('/parametres'))}
+      className={status === 'unpaired' ? 'cursor-pointer' : 'cursor-default'}
+    >
       <Badge className={cfg.cls}>
         {cfg.icon} {cfg.text}
         {pending > 0 && tr(" · {0} en attente", [pending])}

@@ -10,6 +10,7 @@ import type {
   Settings, ShiftId, StockItem, StockMovement, StockMovementType, Supplier, Table, Tender, User, LineStatus,
 } from '../types';
 import { LEGACY_TABLE_MAP, SCHEMA_VERSION, SEED_TABLES, seedData } from '../data/seed';
+import { hashPin, verifyPin } from '../lib/pin';
 import { nameCategory, nameOptionGroup, nameProduct } from '../data/names';
 import { ctxTerminal, ctxUser, nextId, now } from './ctx';
 import { money, pad, serviceDay } from '../lib/format';
@@ -65,7 +66,8 @@ const fail = (error: string): Result<never> => ({ ok: false, error });
 
 interface Actions {
   // Session
-  login: (userId: string, pin: string) => boolean;
+  /** Le PIN est vérifié sur l'appareil (lib/pin.ts) : il ne circule jamais sur le réseau */
+  login: (userId: string, legacyPin?: string) => boolean;
   logout: () => void;
   verifyManagerPin: (pin: string) => User | null;
   log: (action: string, details?: string, userId?: string) => void;
@@ -165,8 +167,18 @@ export function migrateData<D extends Partial<Data>>(d: D): D {
   const out: Partial<Data> = { ...d };
   if (from < 2) migrateV2(out);
   if (from < 3) migrateV3(out);
+  if (from < 4) migrateV4(out);
   out.counters = { invoiceSeq: 0, zSeq: 0, orderSeqByDay: {}, ...out.counters, schema: SCHEMA_VERSION };
   return out as D;
+}
+
+/** v4 : chaque PIN en clair devient son empreinte (calcul identique sur tous les appareils) */
+function migrateV4(out: Partial<Data>) {
+  out.users = out.users?.map((u) => {
+    if (u.pinHash || u.pin === undefined) return u;
+    const { pin, ...rest } = u;
+    return { ...rest, pinHash: hashPin(u.id, pin) };
+  });
 }
 
 /** v3 : une caisse par personne (rapport X), validation par le gérant, clôtures de journée (Z) séparées */
@@ -256,9 +268,10 @@ export const createAppState: StateCreator<AppState> = (set, get) => {
         currentUserId: null,
 
         // ------------------------------------------------------------------ Session
-        login: (userId, pin) => {
+        login: (userId, legacyPin) => {
           const user = get().users.find((u) => u.id === userId && u.active);
-          if (!user || user.pin !== pin) {
+          // legacyPin : anciennes actions encore au journal (PIN transmis) rejouées après la mise à jour
+          if (!user || (legacyPin !== undefined && !verifyPin(user, legacyPin))) {
             log('Connexion refusée', user ? `PIN incorrect pour ${user.name}` : 'Utilisateur inconnu', userId);
             return false;
           }
@@ -271,7 +284,7 @@ export const createAppState: StateCreator<AppState> = (set, get) => {
           set({ currentUserId: null });
         },
         verifyManagerPin: (pin) =>
-          get().users.find((u) => u.active && (u.role === 'admin' || u.role === 'gerant') && u.pin === pin) ?? null,
+          get().users.find((u) => u.active && (u.role === 'admin' || u.role === 'gerant') && verifyPin(u, pin)) ?? null,
         log,
 
         // ------------------------------------------------------------------ Commandes
@@ -883,8 +896,7 @@ export const createAppState: StateCreator<AppState> = (set, get) => {
         // ------------------------------------------------------------------ Personnel
         upsertUser: (user) => {
           const { users } = get();
-          if (users.some((u) => u.id !== user.id && u.active && user.active && u.pin === user.pin && u.name === user.name))
-            return fail('Un employé avec ce nom et ce PIN existe déjà');
+          if (!/^pbkdf2-sha256\$/.test(user.pinHash ?? '')) return fail('Code PIN manquant');
           const others = users.filter((u) => u.id !== user.id);
           if (!others.some((u) => u.role === 'admin' && u.active) && !(user.role === 'admin' && user.active))
             return fail('Il doit rester au moins un administrateur actif');

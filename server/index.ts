@@ -23,6 +23,8 @@ import type { CashSession, ZReport } from '../src/types';
 import { createMailer } from './mail';
 import { xReportMail, zReportMail } from './reportEmail';
 import { openPgStorage, type PgStorage } from './storage-pg';
+import { createDeviceRegistry } from './devices';
+import { sameHash } from '../src/lib/pin';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
 
@@ -47,6 +49,30 @@ const syncActionsTotal = { success: 0, error: 0 };
 
 fs.mkdirSync(BACKUPS, { recursive: true });
 const mailer = createMailer(DATA_DIR);
+const devicesRegistry = createDeviceRegistry(DATA_DIR);
+/** Le PC du serveur (127.0.0.1) est autorisé sans association (TRUST_LOOPBACK=0 pour l'interdire) */
+const TRUST_LOOPBACK = process.env.TRUST_LOOPBACK !== '0';
+
+const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
+/** Adresse du client (derrière le proxy de développement Vite : l'adresse transmise) */
+function clientIp(req: http.IncomingMessage) {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return (forwarded[0] ?? req.socket.remoteAddress ?? '').replace('::ffff:', '');
+}
+function isLocal(req: http.IncomingMessage) {
+  if (!TRUST_LOOPBACK) return false;
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return LOOPBACK.test(req.socket.remoteAddress ?? '') && forwarded.every((ip) => LOOPBACK.test(ip));
+}
+/** Appareil autorisé à appeler l'API : PC du serveur, ou tablette associée (en-tête Authorization: Bearer <clé>) */
+function authorized(req: http.IncomingMessage) {
+  if (isLocal(req)) return { local: true as const, id: 'local' };
+  const token = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
+  const device = devicesRegistry.verify(token);
+  if (!device) return null;
+  devicesRegistry.touch(device, clientIp(req));
+  return { local: false as const, id: device.id };
+}
 
 // ---------------------------------------------------------------------------- État
 const store: StoreApi<AppState> = createStore<AppState>()(createAppState);
@@ -150,6 +176,8 @@ function scheduleSnapshot() {
 interface Client {
   ws: WebSocket;
   ip: string;
+  /** Connexion depuis le PC du serveur */
+  local: boolean;
   alive: boolean;
   ready: boolean;
   deviceId: string;
@@ -178,6 +206,15 @@ function onHello(c: Client, m: Record<string, unknown>) {
   c.name = String(m.name ?? 'Appareil').slice(0, 40);
   c.terminal = String(m.terminal ?? 'C1').toUpperCase().slice(0, 6);
   if (!c.deviceId) return send(c, { type: 'error', message: 'Appareil non identifié' });
+  if (!c.local) {
+    const device = devicesRegistry.verify(m.token, c.deviceId);
+    if (!device) {
+      send(c, { type: 'auth-required' });
+      c.ws.close(4401, 'association requise');
+      return;
+    }
+    devicesRegistry.touch(device, c.ip);
+  }
   c.ready = true;
   send(c, { type: 'snapshot', serverId, seq, data: pickData(store.getState()), ack: acks[c.deviceId] ?? 0, serverTime: Date.now() });
   broadcastDevices();
@@ -384,6 +421,49 @@ function proxyMl(req: http.IncomingMessage, res: http.ServerResponse, route: str
   else upstream.end();
 }
 
+// ---------------------------------------------------------------------------- Association des appareils
+async function handleDevicesApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+  const reply = (status: number, body: unknown) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  try {
+    const ip = clientIp(req);
+    // Une nouvelle tablette échange le code affiché par le gérant contre sa clé
+    if (route === '/api/pair' && req.method === 'POST') {
+      const body = await readJson(req);
+      const r = devicesRegistry.pair(String(body.code ?? ''), String(body.deviceId ?? ''), String(body.name ?? ''), ip);
+      if ('error' in r) return reply(r.error.startsWith('Trop') ? 429 : 400, r);
+      console.log(`🔗 Appareil associé : ${String(body.name ?? 'Tablette')} (${ip})`);
+      serverAction('log', ['Appareil associé', `${String(body.name ?? 'Tablette').slice(0, 40)} – ${ip}`]);
+      return reply(200, { token: r.token });
+    }
+    const auth = authorized(req);
+    if (!auth) return reply(401, { error: 'Appareil non associé', auth: true });
+    if (route === '/api/devices' && req.method === 'GET') {
+      const online = new Set(deviceList().map((d) => d.deviceId));
+      return reply(200, { devices: devicesRegistry.list().map((d) => ({ ...d, online: online.has(d.id) })) });
+    }
+    if (req.method !== 'POST') return reply(405, { error: 'Méthode non autorisée' });
+    const body = await readJson(req);
+    if (route === '/api/devices/code') {
+      const user = checkRole(ip, body.userId, body.pinHash, ['admin', 'gerant'], 'Réservé au gérant ou à l’administrateur');
+      return reply(200, devicesRegistry.issueCode(user.id));
+    }
+    if (route === '/api/devices/revoke') {
+      checkRole(ip, body.userId, body.pinHash, ['admin', 'gerant'], 'Réservé au gérant ou à l’administrateur');
+      const id = String(body.id ?? '');
+      if (!devicesRegistry.revoke(id)) return reply(404, { error: 'Appareil inconnu' });
+      for (const c of clients) if (c.deviceId === id && !c.local) c.ws.close(4401, 'appareil retiré');
+      serverAction('log', ['Appareil retiré', id]);
+      return reply(200, { ok: true });
+    }
+    return reply(404, { error: 'Inconnu' });
+  } catch (e) {
+    return reply(400, { error: (e as Error).message });
+  }
+}
+
 // ---------------------------------------------------------------------------- API email (réservée à l'admin)
 const pinFailures = new Map<string, { n: number; until: number }>();
 
@@ -408,16 +488,22 @@ function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   });
 }
 
-function checkAdmin(ip: string, pin: unknown) {
+/** La personne connectée sur l'appareil est-elle bien un responsable ? (identifiant + empreinte de son PIN) */
+function checkRole(ip: string, userId: unknown, pinHash: unknown, roles: string[], message: string) {
   const f = pinFailures.get(ip);
   if (f && f.until > Date.now()) throw new Error('Trop d’essais, réessayez dans une minute');
-  const ok = store.getState().users.some((u) => u.active && u.role === 'admin' && u.pin === String(pin ?? ''));
-  if (!ok) {
+  const user = store.getState().users.find((u) => u.id === userId && u.active && roles.includes(u.role));
+  if (!user || typeof pinHash !== 'string' || !sameHash(user.pinHash ?? '', pinHash)) {
     const n = (f?.n ?? 0) + 1;
     pinFailures.set(ip, { n, until: n >= 5 ? Date.now() + 60000 : 0 });
-    throw new Error('Code PIN administrateur incorrect');
+    throw new Error(message);
   }
   pinFailures.delete(ip);
+  return user;
+}
+
+function checkAdmin(ip: string, userId: unknown, pinHash: unknown) {
+  checkRole(ip, userId, pinHash, ['admin'], 'Réservé à l’administrateur');
 }
 
 async function handleMailApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
@@ -429,7 +515,7 @@ async function handleMailApi(req: http.IncomingMessage, res: http.ServerResponse
     if (route === 'status' && req.method === 'GET') return reply(200, mailer.status());
     if (req.method !== 'POST') return reply(405, { error: 'Méthode non autorisée' });
     const body = await readJson(req);
-    checkAdmin(req.socket.remoteAddress ?? '', body.pin);
+    checkAdmin(clientIp(req), body.userId, body.pinHash);
     const establishment = store.getState().settings.name;
     switch (route) {
       case 'config':
@@ -480,24 +566,33 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   // L'application peut être servie depuis une autre adresse que le serveur
   if (req.url?.startsWith('/api/')) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') {
       res.writeHead(204).end();
       return;
     }
   }
-  if (req.url?.startsWith('/api/mail/')) {
-    void handleMailApi(req, res, req.url.slice('/api/mail/'.length).split('?')[0]);
+  const route = req.url?.split('?')[0] ?? '';
+  if (route === '/api/pair' || route.startsWith('/api/devices')) {
+    void handleDevicesApi(req, res, route);
     return;
   }
-  if (req.url?.startsWith('/api/ml/')) {
-    proxyMl(req, res, req.url.slice('/api/ml/'.length).split('?')[0]);
+  if (route.startsWith('/api/info')) {
+    // Public : de quoi reconnaître le serveur ; le détail est réservé aux appareils associés
+    const auth = authorized(req);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(auth ? { app: 'da-coffee-server', version: 2, paired: true, serverId, seq, time: Date.now(), devices: deviceList() } : { app: 'da-coffee-server', version: 2, paired: false }));
     return;
   }
-  if (req.url?.startsWith('/api/info')) {
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ app: 'da-coffee-server', version: 1, serverId, seq, time: Date.now(), devices: deviceList() }));
+  if (route.startsWith('/api/mail/') || route.startsWith('/api/ml/')) {
+    if (!authorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'Appareil non associé', auth: true }));
+      return;
+    }
+    if (route.startsWith('/api/mail/')) void handleMailApi(req, res, route.slice('/api/mail/'.length));
+    else proxyMl(req, res, route.slice('/api/ml/'.length));
     return;
   }
   const routePath = req.url?.split('?')[0];
@@ -529,7 +624,7 @@ const wss = new WebSocketServer({ server, path: '/sync', maxPayload: 64 * 1024 *
 
 wss.on('connection', (ws, req) => {
   websocketConnectionsTotal++;
-  const c: Client = { ws, ip: req.socket.remoteAddress?.replace('::ffff:', '') ?? '', alive: true, ready: false, deviceId: '', name: '', terminal: 'C1', since: Date.now() };
+  const c: Client = { ws, ip: clientIp(req), local: isLocal(req), alive: true, ready: false, deviceId: '', name: '', terminal: 'C1', since: Date.now() };
   clients.add(c);
   ws.on('pong', () => (c.alive = true));
   ws.on('message', (buf) => {
@@ -566,6 +661,7 @@ async function shutdown() {
   console.log('\nArrêt : enregistrement des données…');
   try {
     writeSnapshot(true);
+    devicesRegistry.flush();
     await pgStore?.close();
   } catch (e) {
     console.error('Enregistrement à l’arrêt incomplet :', (e as Error).message);
@@ -633,6 +729,10 @@ async function start() {
   console.log(`   Fuseau horaire : ${process.env.TZ} · actions enregistrées : ${seq}`);
   const ms = mailer.status();
   console.log(`   Emails : ${ms.dryRun ? 'mode test (server-data/outbox)' : ms.smtp ? ms.smtp.host : 'non configuré'} · ${ms.recipients.length} adresse(s) validée(s)`);
+  if (devicesRegistry.count === 0) {
+    const first = devicesRegistry.issueCode('console', 60 * 60_000);
+    console.log(`   Association : aucune tablette associée. Code pour la première : ${first.code} (valable 1 h)`);
+  } else console.log(`   Association : ${devicesRegistry.count} appareil(s) associé(s)`);
   console.log(`   PostgreSQL : ${pgStore ? `oui (état complet toutes les ${PG_SNAPSHOT_MS / 60_000} min + journal à chaque action)` : 'non (fichiers locaux seulement)'}\n`);
   });
 }

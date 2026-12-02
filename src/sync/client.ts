@@ -17,7 +17,7 @@ import { saveSnapshot } from '../lib/backup';
 import { uid } from '../lib/id';
 import { tr } from '../i18n';
 
-export type SyncStatus = 'standalone' | 'connecting' | 'online' | 'offline';
+export type SyncStatus = 'standalone' | 'connecting' | 'online' | 'offline' | 'unpaired';
 
 export interface DeviceInfo {
   deviceId: string;
@@ -67,6 +67,8 @@ interface PendingAction {
 interface DeviceRecord extends DeviceSettings {
   deviceId: string;
   enabled: boolean;
+  /** Clé remise par le serveur à l'association (jamais affichée) */
+  token?: string;
   clientSeq: number;
   serverId?: string;
   pending: PendingAction[];
@@ -77,6 +79,7 @@ type ServerMsg =
   | { type: 'applied'; seq: number; deviceId: string; clientSeq: number; name: SyncedAction; args: unknown[]; ctx: ActionCtx; error?: string }
   | { type: 'devices'; list: DeviceInfo[] }
   | { type: 'error'; message: string }
+  | { type: 'auth-required' }
   | { type: 'notice'; kind: 'success' | 'error' | 'info'; key: string; vars?: (string | number)[] };
 
 const DEVICE_KEY = 'da-device';
@@ -135,6 +138,10 @@ function send(msg: unknown) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
+function hello() {
+  send({ type: 'hello', deviceId: rec.deviceId, name: rec.name, terminal: rec.terminal, token: rec.token });
+}
+
 function sendAction(p: PendingAction) {
   send({ type: 'action', clientSeq: p.clientSeq, name: p.name, args: p.args, ctx: p.ctx });
 }
@@ -176,7 +183,7 @@ async function handle(msg: ServerMsg) {
       if (msg.seq !== lastSeq + 1) {
         // Message manquant : on redemande l'état complet
         ready = false;
-        send({ type: 'hello', deviceId: rec.deviceId, name: rec.name, terminal: rec.terminal });
+        hello();
         return;
       }
       try {
@@ -199,6 +206,10 @@ async function handle(msg: ServerMsg) {
       break;
     case 'error':
       toast(`Serveur : ${msg.message}`, 'error');
+      break;
+    case 'auth-required':
+      // Clé absente ou retirée : on attend l'association (les ventes restent en file sur l'appareil)
+      useSync.setState({ status: 'unpaired', devices: [] });
       break;
     case 'notice':
       toast(tr(msg.key, msg.vars), msg.kind);
@@ -226,16 +237,20 @@ function connect() {
   ws = socket;
   socket.onopen = () => {
     retry = 0;
-    send({ type: 'hello', deviceId: rec.deviceId, name: rec.name, terminal: rec.terminal });
+    hello();
   };
   socket.onmessage = (ev) => {
     if (ws !== socket) return;
     chain = chain.then(() => handle(JSON.parse(String(ev.data)) as ServerMsg)).catch((e) => console.error(e));
   };
-  socket.onclose = () => {
+  socket.onclose = (ev) => {
     if (ws !== socket) return;
     ws = null;
     ready = false;
+    if (ev.code === 4401 || useSync.getState().status === 'unpaired') {
+      useSync.setState({ status: 'unpaired', devices: [] });
+      return; // pas de nouvelle tentative avant l'association
+    }
     useSync.setState({ status: 'offline', devices: [] });
     scheduleReconnect();
   };
@@ -306,7 +321,7 @@ export function updateDevice(patch: Partial<DeviceSettings>) {
     if (rec.enabled) connect();
     else void probeServer();
   } else if (ready) {
-    send({ type: 'hello', deviceId: rec.deviceId, name: rec.name, terminal: rec.terminal });
+    hello();
   }
 }
 
@@ -329,6 +344,38 @@ export function disableSync() {
   ready = false;
   useSync.setState({ status: 'standalone', devices: [] });
   save();
+}
+
+/** Associe cette tablette avec le code affiché par le gérant (Réglages › Appareils) */
+export async function pairDevice(code: string, name?: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    if (name?.trim()) updateDevice({ name: name.trim() });
+    const res = await fetch(`${httpBase()}/api/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: code.trim(), deviceId: rec.deviceId, name: rec.name }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.token) return { ok: false, error: body.error ?? 'Association impossible' };
+    rec.token = body.token;
+    rec.enabled = true;
+    useDevice.setState({ enabled: true });
+    save();
+    useSync.setState({ status: 'connecting' });
+    retry = 0;
+    connect();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Serveur injoignable' };
+  }
+}
+
+/** Appel d'API du serveur avec la clé de l'appareil */
+export function apiFetch(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  if (rec?.token) headers.set('Authorization', `Bearer ${rec.token}`);
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  return fetch(`${serverHttpBase() ?? location.origin}${path}`, { cache: 'no-store', ...init, headers });
 }
 
 /** Adresse HTTP du serveur de synchro, ou null si l'appareil fonctionne seul */

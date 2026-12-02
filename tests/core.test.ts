@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { createAppState, pickData, type AppState, type SyncedAction } from '../src/store/core';
+import { createAppState, migrateData, pickData, type AppState, type SyncedAction } from '../src/store/core';
+import { verifyPin } from '../src/lib/pin';
 import { newCtx, runInCtx, type ActionCtx } from '../src/store/ctx';
 import { orderRemaining } from '../src/lib/totals';
 import { cashSummary, salesDetails } from '../src/lib/reports';
@@ -148,6 +149,31 @@ describe('caisses et clôtures', () => {
     act('pay', 'u-serveur1', id, { mode: 'all', ...cash(amount) });
     const session = S().cashSessions.find((c) => c.ownerId === 'u-serveur1')!;
     assert.equal(cashSummary(session, S().invoices).expectedCash, 50_000 + amount);
+  });
+});
+
+describe('codes PIN', () => {
+  it('ne sont jamais stockés en clair et se vérifient sur l’appareil', () => {
+    assert.ok(S().users.every((u) => u.pin === undefined && /^pbkdf2-sha256\$/.test(u.pinHash)));
+    assert.equal(S().verifyManagerPin('1111')?.id, 'u-gerant');
+    assert.equal(S().verifyManagerPin('2222'), null, 'un serveur n’est pas responsable');
+    assert.equal(S().verifyManagerPin('9999'), null);
+  });
+
+  it('migration : les anciens PIN en clair deviennent la même empreinte sur tous les appareils', () => {
+    const legacy = { counters: { invoiceSeq: 0, zSeq: 0, orderSeqByDay: {}, schema: 3 }, users: [{ ...S().users[0], pinHash: undefined, pin: '4321' }] };
+    const a = migrateData(structuredClone(legacy) as never) as { users: { pin?: string; pinHash: string }[] };
+    const b = migrateData(structuredClone(legacy) as never) as { users: { pin?: string; pinHash: string }[] };
+    assert.equal(a.users[0].pin, undefined);
+    assert.equal(a.users[0].pinHash, b.users[0].pinHash);
+    assert.ok(verifyPin({ id: S().users[0].id, pinHash: a.users[0].pinHash }, '4321'));
+  });
+
+  it('la connexion ne transmet pas le PIN (les anciennes actions avec PIN restent vérifiées)', () => {
+    act('login', 'u-serveur1', 'u-serveur1');
+    assert.equal(S().currentUserId, 'u-serveur1');
+    assert.equal(recorded.at(-1)!.args.length, 1, 'seul l’identifiant circule');
+    assert.equal(act('login', 'u-serveur1', 'u-serveur1', '0000'), false, 'ancienne action avec un mauvais PIN');
   });
 });
 

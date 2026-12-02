@@ -8,6 +8,7 @@ import { Button, Segmented } from '../components/ui';
 import { homeFor, ROLE_LABEL } from '../lib/permissions';
 import { duration, initials, time } from '../lib/format';
 import { workedMs } from '../lib/reports';
+import { verifyPin } from '../lib/pin';
 import { locale } from '../i18n';
 import { LangSwitch } from '../components/LangSwitch';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -20,6 +21,7 @@ export default function Login() {
   const users = useApp((s) => s.users);
   const attendance = useApp((s) => s.attendance);
   const login = useApp((s) => s.login);
+  const log = useApp((s) => s.log);
   const navigate = useNavigate();
   const [mode, setMode] = useState<'login' | 'clock'>('login');
   const [selected, setSelected] = useState<User | null>(null);
@@ -47,16 +49,20 @@ export default function Login() {
 
   const onPin = (pin: string) => {
     if (!selected) return false;
+    // Le PIN est vérifié ici, sur la tablette : seul le résultat est transmis
+    const valid = verifyPin(selected, pin);
     if (mode === 'login') {
-      if (!login(selected.id, pin)) {
+      if (!valid) {
+        log('Connexion refusée', `PIN incorrect pour ${selected.name}`, selected.id);
         setError(tr('Code PIN incorrect'));
         return false;
       }
+      login(selected.id);
       if (!onDuty(selected.id)) toast(tr("Pensez à pointer votre arrivée (bouton « Pointer » sur l’écran de verrouillage)."), 'info');
       navigate(homeFor(selected), { replace: true });
       return true;
     }
-    if (selected.pin !== pin) {
+    if (!valid) {
       setError(tr('Code PIN incorrect'));
       return false;
     }

@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { Button, Card, Empty, PageHeader, Segmented, Stat } from '../components/ui';
 import { addDays, dateLabel, dateTime, initials, serviceDay } from '../lib/format';
-import { serverHttpBase } from '../sync/client';
+import { apiFetch } from '../sync/client';
 import { toast } from '../store/ui';
 import { useApp } from '../store/store';
 import { dn, locale, tr } from '../i18n';
@@ -68,7 +68,6 @@ interface Results {
 type Load = { state: 'loading' } | { state: 'offline' } | { state: 'empty'; message: string } | { state: 'ready'; data: Results };
 type View = 'sales' | 'products' | 'stock' | 'alerts' | 'quality';
 
-const apiBase = () => `${serverHttpBase() ?? location.origin}/api/ml`;
 /** Montant prévu arrondi au dinar (une prévision n'a pas la précision du millime) */
 const dt = (v: number) => `${Math.round(v).toLocaleString(locale())} ${tr('DT')}`;
 
@@ -115,7 +114,7 @@ export default function Forecasts() {
 
   const fetchResults = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase()}/predictions`, { cache: 'no-store' });
+      const res = await apiFetch('/api/ml/predictions');
       const body = await res.json().catch(() => ({}));
       if (res.status === 503 || body.unavailable) return setLoad({ state: 'offline' });
       if (!res.ok) return setLoad({ state: 'empty', message: body.detail ?? body.error ?? '' });
@@ -144,7 +143,7 @@ export default function Forecasts() {
   const retrain = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`${apiBase()}/train`, { method: 'POST' });
+      const res = await apiFetch('/api/ml/train', { method: 'POST' });
       if (!res.ok) throw new Error();
       toast(tr('Calcul des prévisions lancé, cela prend moins d’une minute.'), 'info');
     } catch {
@@ -428,7 +427,7 @@ function AlertsView({ task, onChange }: { task?: AnomalyTask; onChange: () => vo
   const send = async (a: Alert, verdict: 'normal' | 'suspect') => {
     setSending(`${a.user_id}:${a.day}`);
     try {
-      const res = await fetch(`${apiBase()}/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: a.user_id, day: a.day, verdict }) });
+      const res = await apiFetch('/api/ml/feedback', { method: 'POST', body: JSON.stringify({ userId: a.user_id, day: a.day, verdict }) });
       if (!res.ok) throw new Error();
       toast(tr('Merci : votre avis améliore les prochaines alertes.'));
       onChange();

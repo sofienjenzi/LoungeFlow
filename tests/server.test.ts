@@ -60,7 +60,7 @@ const kill = (child: ChildProcess) =>
   });
 
 /** Une « tablette » : se présente, attend l'état, envoie des actions et attend leur confirmation */
-async function tablet(port: number, deviceId = `test-${Math.random().toString(36).slice(2)}`) {
+async function tablet(port: number, deviceId = `test-${Math.random().toString(36).slice(2)}`, token?: string) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/sync`);
   const inbox: Record<string, unknown>[] = [];
   const waiters: ((m: Record<string, unknown>) => boolean)[] = [];
@@ -77,10 +77,16 @@ async function tablet(port: number, deviceId = `test-${Math.random().toString(36
       const t = setTimeout(() => reject(new Error('pas de réponse du serveur')), 10_000);
       waiters.push((m) => (pred(m) ? (clearTimeout(t), resolve(m), true) : false));
     });
-  ws.send(JSON.stringify({ type: 'hello', deviceId, name: 'Test', terminal: 'T1' }));
-  const snapshot = await next((m) => m.type === 'snapshot');
+  ws.send(JSON.stringify({ type: 'hello', deviceId, name: 'Test', terminal: 'T1', token }));
+  const first = await next((m) => m.type === 'snapshot' || m.type === 'auth-required');
+  if (first.type === 'auth-required') {
+    ws.close();
+    return { authRequired: true as const };
+  }
+  const snapshot = first;
   let clientSeq = Number(snapshot.ack ?? 0);
   return {
+    authRequired: false as const,
     snapshot,
     async action(name: string, args: unknown[], userId = 'u-admin') {
       clientSeq++;
@@ -90,6 +96,13 @@ async function tablet(port: number, deviceId = `test-${Math.random().toString(36
     },
     close: () => ws.close(),
   };
+}
+
+/** Tablette connectée (le PC du serveur, 127.0.0.1, est autorisé sans association) */
+async function connected(port: number, deviceId?: string, token?: string) {
+  const t = await tablet(port, deviceId, token);
+  if (t.authRequired) throw new Error('association demandée');
+  return t;
 }
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dacoffee-test-'));
@@ -113,16 +126,75 @@ describe('serveur', () => {
   it('diffuse les actions et ne perd rien après un arrêt brutal', async () => {
     const dir = tmp();
     const first = await startServer(dir);
-    const t = await tablet(first.port);
+    const t = await connected(first.port);
     const applied = await t.action('upsertSupplier', [{ id: 'sup-test', name: 'Fournisseur test', leadDays: 2 }]);
     assert.equal(applied.error, undefined);
     t.close();
     await kill(first.child); // avant même l'instantané périodique
     const second = await startServer(dir);
-    const t2 = await tablet(second.port);
+    const t2 = await connected(second.port);
     assert.ok(supplierNames(t2.snapshot).includes('Fournisseur test'));
     t2.close();
     await kill(second.child);
+  });
+});
+
+describe('sécurité', () => {
+  // TRUST_LOOPBACK=0 : le test se comporte comme une tablette du Wi-Fi (non associée)
+  const post = (base: string, route: string, body: object, token?: string) =>
+    fetch(`${base}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+
+  it('une tablette non associée ne reçoit rien ; associée, elle synchronise ; retirée, elle est coupée', async () => {
+    const server = await startServer(tmp(), { TRUST_LOOPBACK: '0' });
+    const firstCode = /Code pour la première : (\d{6})/.exec(server.output())?.[1];
+    assert.ok(firstCode, 'le premier code d’association est affiché au démarrage');
+
+    // Sans clé : ni données, ni API
+    const stranger = await tablet(server.port, 'dev-inconnue');
+    assert.equal(stranger.authRequired, true);
+    assert.equal((await fetch(`${server.base}/api/ml/health`)).status, 401);
+    assert.equal((await fetch(`${server.base}/api/devices`)).status, 401);
+    const info = await (await fetch(`${server.base}/api/info`)).json();
+    assert.deepEqual(Object.keys(info).sort(), ['app', 'paired', 'version'], '/api/info ne dévoile rien sans clé');
+
+    // Association avec le code, puis synchro
+    const paired = await (await post(server.base, '/api/pair', { code: firstCode, deviceId: 'dev-salle', name: 'Tablette salle' })).json();
+    assert.ok(paired.token);
+    assert.equal((await post(server.base, '/api/pair', { code: firstCode, deviceId: 'dev-autre', name: 'X' })).status, 400, 'code à usage unique');
+    const t = await connected(server.port, 'dev-salle', paired.token);
+    assert.notEqual((await fetch(`${server.base}/api/ml/health`, { headers: { Authorization: `Bearer ${paired.token}` } })).status, 401);
+    const thief = await tablet(server.port, 'dev-voleuse', paired.token);
+    assert.equal(thief.authRequired, true, 'une clé ne sert qu’à sa tablette');
+
+    // Aucun PIN en clair dans les données envoyées aux tablettes
+    const users = (t.snapshot.data as { users: Record<string, unknown>[] }).users;
+    assert.ok(users.every((u) => !('pin' in u) && /^pbkdf2-sha256\$/.test(String(u.pinHash))));
+
+    // Un responsable génère un code (preuve : son identifiant + l'empreinte de son PIN), puis retire la tablette
+    const manager = users.find((u) => u.id === 'u-gerant')!;
+    const proof = { userId: 'u-gerant', pinHash: manager.pinHash };
+    assert.equal((await post(server.base, '/api/devices/code', { userId: 'u-gerant', pinHash: 'faux' }, paired.token)).status, 400);
+    const code = await (await post(server.base, '/api/devices/code', proof, paired.token)).json();
+    assert.match(code.code, /^\d{6}$/);
+    const revoked = await post(server.base, '/api/devices/revoke', { ...proof, id: 'dev-salle' }, paired.token);
+    assert.equal(revoked.status, 200);
+    t.close();
+    const again = await tablet(server.port, 'dev-salle', paired.token);
+    assert.equal(again.authRequired, true, 'la tablette retirée ne peut plus se connecter');
+    await kill(server.child);
+  });
+
+  it('bloque les essais de codes au hasard', async () => {
+    const server = await startServer(tmp(), { TRUST_LOOPBACK: '0' });
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await post(server.base, '/api/pair', { code: '000000', deviceId: `dev-${i}`, name: 'X' })).status);
+    assert.deepEqual(statuses.slice(0, 5), [400, 400, 400, 400, 400]);
+    assert.equal(statuses[5], 429);
+    await kill(server.child);
   });
 });
 
@@ -134,7 +206,7 @@ describe('PostgreSQL', { skip: !TEST_DB && 'TEST_DATABASE_URL non défini' }, ()
     const env = { DATABASE_URL: TEST_DB!, PG_SNAPSHOT_MINUTES: '30' };
 
     const first = await startServer(tmp(), env);
-    const t = await tablet(first.port);
+    const t = await connected(first.port);
     for (let i = 1; i <= 3; i++) await t.action('upsertSupplier', [{ id: `sup-pg-${i}`, name: `Fournisseur PG ${i}` }]);
     t.close();
     // Les actions sont dans le journal PostgreSQL (l'état complet n'est réécrit que périodiquement)
@@ -149,7 +221,7 @@ describe('PostgreSQL', { skip: !TEST_DB && 'TEST_DATABASE_URL non défini' }, ()
 
     // Nouveau poste / disque remplacé : dossier vide, même base
     const second = await startServer(tmp(), env);
-    const t2 = await tablet(second.port);
+    const t2 = await connected(second.port);
     const names = supplierNames(t2.snapshot);
     for (let i = 1; i <= 3; i++) assert.ok(names.includes(`Fournisseur PG ${i}`), `Fournisseur PG ${i} manquant`);
     assert.match(second.output(), /Reprise depuis PostgreSQL/);

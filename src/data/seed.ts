@@ -1,4 +1,5 @@
 import type { Settings, StockArea, StockItem, StockUnit, Supplier, Table, User } from '../types';
+import { hashPin } from '../lib/pin';
 import { CATEGORIES, OPTION_GROUPS, PRODUCTS } from './menu';
 
 const now = Date.now();
@@ -7,7 +8,7 @@ const u = (id: string, name: string, role: User['role'], pin: string, hourlyDT: 
   id,
   name,
   role,
-  pin,
+  pinHash: hashPin(id, pin),
   active: true,
   canCashOut,
   hourlyRate: Math.round(hourlyDT * 1000),
@@ -141,7 +142,8 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** Version du format des données (voir migrateData dans store/core.ts) */
-export const SCHEMA_VERSION = 3;
+/** v4 : codes PIN remplacés par leur empreinte */
+export const SCHEMA_VERSION = 4;
 
 export function seedData(at = Date.now()) {
   return {

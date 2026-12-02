@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { hashPin, verifyPin } from '../lib/pin';
 import { ChevronLeft, ChevronRight, Copy, Download, Pencil, Plus, Trash } from 'lucide-react';
 import { useApp, useCurrentUser } from '../store/store';
 import { askConfirm, toast } from '../store/ui';
@@ -582,14 +583,25 @@ function Users() {
   const users = useApp((s) => s.users);
   const upsert = useApp((s) => s.upsertUser);
   const [edit, setEdit] = useState<User | null>(null);
-  const pinTaken = edit ? users.some((u) => u.id !== edit.id && u.active && u.pin === edit.pin) : false;
+  // PIN saisi : seule son empreinte est enregistrée (vide = PIN inchangé pour un employé existant)
+  const [pin, setPin] = useState('');
+  const isNew = edit ? !users.some((u) => u.id === edit.id) : false;
+  const pinTaken = useMemo(
+    () => (edit && pin.length === 4 ? users.some((u) => u.id !== edit.id && u.active && verifyPin(u, pin)) : false),
+    [edit, pin, users],
+  );
+  const pinOk = pin.length === 4 || (!isNew && pin.length === 0);
+  const openEdit = (u: User) => {
+    setPin('');
+    setEdit(u);
+  };
   return (
     <>
       <div className="mb-4 flex justify-end">
         <Button
           variant="primary"
           icon={<Plus size={18} />}
-          onClick={() => setEdit({ id: uid('u'), name: '', role: 'serveur', pin: '', active: true, canCashOut: false, hourlyRate: 0, createdAt: Date.now() })}
+          onClick={() => openEdit({ id: uid('u'), name: '', role: 'serveur', pinHash: '', active: true, canCashOut: false, hourlyRate: 0, createdAt: Date.now() })}
         >
           {tr("Nouvel employé")}
         </Button>
@@ -607,7 +619,7 @@ function Users() {
               {u.role === 'serveur' && hasPrivilege(u, 'cashout') && <Badge className="bg-emerald-100 text-emerald-800">{tr("Peut encaisser")}</Badge>}
             </div>
             <span className="text-sm text-ink-soft tabular-nums">{u.hourlyRate ? tr("{0} / h", [money(u.hourlyRate)]) : '—'}</span>
-            <IconButton onClick={() => setEdit(u)}>
+            <IconButton onClick={() => openEdit(u)}>
               <Pencil size={18} />
             </IconButton>
           </div>
@@ -620,9 +632,9 @@ function Users() {
           footer={
             <Button
               variant="primary"
-              disabled={!edit.name.trim() || !/^\d{4}$/.test(edit.pin) || pinTaken}
+              disabled={!edit.name.trim() || !pinOk || pinTaken}
               onClick={() => {
-                const r = upsert({ ...edit, name: edit.name.trim() });
+                const r = upsert({ ...edit, name: edit.name.trim(), ...(pin ? { pinHash: hashPin(edit.id, pin) } : {}) });
                 if (!r.ok) return toast(tr(r.error), 'error');
                 toast(tr("Employé enregistré"));
                 setEdit(null);
@@ -645,13 +657,19 @@ function Users() {
                 ))}
               </select>
             </Field>
-            <Field label={tr("Code PIN (4 chiffres)")} hint={pinTaken ? tr("Ce PIN est déjà utilisé") : undefined}>
+            <Field
+              label={tr("Code PIN (4 chiffres)")}
+              hint={pinTaken ? tr("Ce PIN est déjà utilisé") : isNew ? undefined : tr("Laisser vide pour garder le PIN actuel")}
+            >
               <input
                 className={inputCls}
+                type="password"
+                autoComplete="new-password"
                 inputMode="numeric"
                 maxLength={4}
-                value={edit.pin}
-                onChange={(e) => setEdit({ ...edit, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                value={pin}
+                placeholder={isNew ? '' : '••••'}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
               />
             </Field>
             <Field label={tr("Taux horaire")}>

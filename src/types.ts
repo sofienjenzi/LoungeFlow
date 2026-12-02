@@ -24,7 +24,10 @@ export interface User {
   id: string;
   name: string;
   role: Role;
-  pin: string;
+  /** Empreinte du code PIN (lib/pin.ts) : le PIN n'est jamais stocké en clair */
+  pinHash: string;
+  /** Ancien format (PIN en clair), converti par la migration v4 */
+  pin?: string;
   active: boolean;
   /** Ancien réglage « peut encaisser » (remplacé par privileges.cashout) */
   canCashOut: boolean;

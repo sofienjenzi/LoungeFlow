@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useApp, useCurrentUser } from './store/store';
 import { can, homeFor, type Perm } from './lib/permissions';
 import { Dialogs } from './components/Dialogs';
+import { PairingDialog } from './components/Pairing';
 import { Layout } from './components/Layout';
 import { Logo } from './components/Logo';
 import { startSync, useDevice } from './sync/client';
@@ -111,6 +112,7 @@ export default function App() {
       )}
       {/* Après le contenu : les demandes de motif / PIN gérant passent au-dessus des fenêtres de la page */}
       <Dialogs />
+      <PairingDialog />
     </HashRouter>
   );
 }

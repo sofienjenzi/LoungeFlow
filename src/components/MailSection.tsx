@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Mail, MailCheck, Send, Trash } from 'lucide-react';
-import { useApp, useCurrentUser } from '../store/store';
+import { useCurrentUser } from '../store/store';
 import { toast } from '../store/ui';
-import { serverHttpBase, useDevice } from '../sync/client';
+import { apiFetch, serverHttpBase, useDevice } from '../sync/client';
 import { Badge, Button, Card, Field, IconButton, NumberInput, Toggle, inputCls } from './ui';
 import { dateTime } from '../lib/format';
 import { tr } from '../i18n';
@@ -31,7 +31,8 @@ export function MailSection() {
   const user = useCurrentUser()!;
   const enabled = useDevice((s) => s.enabled);
   const base = serverHttpBase();
-  const pin = useApp((s) => s.users.find((u) => u.id === s.currentUserId)?.pin ?? '');
+  // Preuve que la personne connectée est l'administrateur : son identifiant et l'empreinte de son PIN
+  const proof = { userId: user.id, pinHash: user.pinHash };
   const [status, setStatus] = useState<MailStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [smtp, setSmtp] = useState({ host: '', port: 465, secure: true, user: '', pass: '', from: '' });
@@ -46,7 +47,7 @@ export function MailSection() {
 
   useEffect(() => {
     if (!base) return;
-    fetch(`${base}/api/mail/status`, { cache: 'no-store' })
+    apiFetch('/api/mail/status')
       .then((r) => r.json())
       .then(apply)
       .catch(() => setStatus(null));
@@ -56,7 +57,7 @@ export function MailSection() {
     if (!base) return null;
     setBusy(true);
     try {
-      const res = await fetch(`${base}/api/mail/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, pin }) });
+      const res = await apiFetch(`/api/mail/${route}`, { method: 'POST', body: JSON.stringify({ ...body, ...proof }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Erreur');
       apply(data);

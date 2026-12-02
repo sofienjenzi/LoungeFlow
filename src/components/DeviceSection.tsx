@@ -3,6 +3,7 @@ import { MonitorSmartphone, RefreshCw, Save, Unplug } from 'lucide-react';
 import { askConfirm, toast } from '../store/ui';
 import { disableSync, probeServer, reconnect, updateDevice, useDevice, useSync } from '../sync/client';
 import { Badge, Button, Card, Field, inputCls } from './ui';
+import { openPairing, PairedDevices } from './Pairing';
 import { time } from '../lib/format';
 import { tr } from '../i18n';
 
@@ -11,6 +12,7 @@ const STATUS = {
   connecting: { get label() { return tr("Connexion…"); }, cls: 'bg-amber-100 text-amber-800' },
   online: { get label() { return tr("Synchronisé"); }, cls: 'bg-emerald-100 text-emerald-800' },
   offline: { get label() { return tr("Hors ligne – nouvelle tentative en cours"); }, cls: 'bg-red-100 text-red-700' },
+  unpaired: { get label() { return tr("Tablette non associée"); }, cls: 'bg-red-100 text-red-700' },
 };
 
 /** Réglages propres à cette tablette : nom, caisse, serveur de synchro, verrouillage */
@@ -144,6 +146,11 @@ export function DeviceSection() {
               ))}
             </div>
           </div>
+          {sync.status === 'unpaired' && (
+            <Button variant="primary" onClick={openPairing}>
+              {tr("Associer cette tablette")}
+            </Button>
+          )}
           {!device.enabled && (
             <p className="text-xs text-ink-soft">
               {tr("Pour partager les données entre plusieurs tablettes, lancez le serveur (npm start) sur un PC du café, puis ouvrez l’application depuis l’adresse qu’il affiche.")}
@@ -151,6 +158,7 @@ export function DeviceSection() {
           )}
         </div>
       </div>
+      <PairedDevices />
     </Card>
   );
 }
