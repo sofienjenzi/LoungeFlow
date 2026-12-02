@@ -10,3 +10,9 @@ server-data
 # Outils locaux (assistant, analyse Sonar)
 .claude/
 .scannerwork/
+server-data-demo
+
+# Python (module ml/)
+__pycache__/
+*.pyc
+mlruns/

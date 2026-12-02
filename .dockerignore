@@ -9,3 +9,5 @@ server-data
 *.log
 .env
 .env.*
+server-data-demo
+ml

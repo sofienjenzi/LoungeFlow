@@ -322,6 +322,31 @@ function serveMetrics(res: http.ServerResponse) {
   res.end(`${metrics.join('\n')}\n`);
 }
 
+// ---------------------------------------------------------------------------- Prévisions (service Python, dossier ml/)
+const ML_URL = (process.env.ML_URL ?? 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const ML_ROUTES: Record<string, 'GET' | 'POST'> = { health: 'GET', predictions: 'GET', train: 'POST', feedback: 'POST' };
+
+/** Relais vers le service de prévisions : les tablettes ne parlent qu'à ce serveur */
+function proxyMl(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+  const json = (status: number, body: unknown) => {
+    if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  if (ML_ROUTES[route] !== req.method) return json(404, { error: 'Inconnu' });
+  const upstream = http.request(
+    `${ML_URL}/${route}`,
+    { method: req.method, headers: { 'Content-Type': 'application/json' }, timeout: 20_000 },
+    (r) => {
+      res.writeHead(r.statusCode ?? 502, { 'Content-Type': r.headers['content-type'] ?? 'application/json', 'Cache-Control': 'no-store' });
+      r.pipe(res);
+    },
+  );
+  upstream.on('timeout', () => upstream.destroy(new Error('délai dépassé')));
+  upstream.on('error', () => json(503, { error: 'Service de prévisions indisponible', unavailable: true }));
+  if (req.method === 'POST') req.pipe(upstream);
+  else upstream.end();
+}
+
 // ---------------------------------------------------------------------------- API email (réservée à l'admin)
 const pinFailures = new Map<string, { n: number; until: number }>();
 
@@ -427,6 +452,10 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   }
   if (req.url?.startsWith('/api/mail/')) {
     void handleMailApi(req, res, req.url.slice('/api/mail/'.length).split('?')[0]);
+    return;
+  }
+  if (req.url?.startsWith('/api/ml/')) {
+    proxyMl(req, res, req.url.slice('/api/ml/'.length).split('?')[0]);
     return;
   }
   if (req.url?.startsWith('/api/info')) {

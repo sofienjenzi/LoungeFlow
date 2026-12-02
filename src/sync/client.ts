@@ -153,8 +153,8 @@ async function handle(msg: ServerMsg) {
       setClockOffset(msg.serverTime - Date.now());
       if (rec.serverId !== msg.serverId) {
         const local = useApp.getState();
-        if (!rec.serverId && (local.orders.length > 0 || local.invoices.length > 0)) {
-          // Première connexion : on garde une copie des données locales avant de prendre celles du serveur
+        if (local.orders.length > 0 || local.invoices.length > 0) {
+          // Première connexion ou autre serveur : copie des données locales avant de prendre celles du serveur
           await saveSnapshot().catch(() => undefined);
           toast('Les données locales de cet appareil ont été sauvegardées (Paramètres › Sauvegarde) avant la synchronisation.', 'info');
         }

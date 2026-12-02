@@ -1,0 +1,15 @@
+# Module Machine Learning LoungeFlow (Python 3.11+)
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.5
+lightgbm>=4.3
+xgboost>=2.1
+statsmodels>=0.14
+joblib>=1.4
+fastapi>=0.115
+uvicorn>=0.30
+
+# Facultatifs (détectés automatiquement s'ils sont installés) :
+#   mlflow     suivi des expériences et des versions de modèles (MLFLOW_TRACKING_URI)
+#   prophet    comparaison supplémentaire pour la prévision des ventes
+#   catboost   comparaison supplémentaire pour la demande par produit

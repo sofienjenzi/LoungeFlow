@@ -75,6 +75,51 @@ Fonctionnement :
 > Une tablette déjà utilisée seule garde une copie de ses données locales lors de sa première connexion au serveur (Réglages › Sauvegarde). Pour envoyer ces données au serveur, restaurez cette copie : la restauration est diffusée à tous les appareils.
 > Utilisez une seule fenêtre de l’application par appareil.
 
+## Prévisions (machine learning)
+
+L’écran **Prévisions** (gérant et admin) montre l’essentiel en clair : ventes prévues aujourd’hui et sur 7 jours (avec une fourchette), quantités à prévoir par produit, articles à commander avant la rupture, et journées inhabituelles à vérifier. L’onglet **Fiabilité** détaille, pour chaque objectif, les modèles comparés et leurs mesures.
+
+| Objectif | Modèles comparés | Évaluation |
+|---|---|---|
+| Prévision des ventes (CA par jour) | LightGBM, XGBoost, SARIMA, référence naïve (Prophet si installé) | J+1 glissant sur les dernières semaines : WAPE, MAE, RMSE, MAPE, biais |
+| Demande par produit | LightGBM, XGBoost, Croston/SBA (produits intermittents), moyenne 7 jours, naïve (CatBoost si installé) | WAPE, MAE, RMSE, MASE, biais ; jours de rupture exclus (ventes censurées) |
+| Ruptures de stock à 3 jours | LightGBM, XGBoost, Random Forest, règle « couverture < délai + 1 j » | Découpage chronologique ; précision, rappel, F1, PR-AUC, matrice de confusion ; seuil choisi sur une période de validation |
+| Anomalies et fraudes (serveur × journée) | Isolation Forest, LOF, XGBoost supervisé quand des étiquettes existent | Précision, rappel, F1, PR-AUC sur les journées étiquetées |
+
+Le meilleur modèle est retenu automatiquement sur des jours qu’il n’a pas vus pendant l’apprentissage ; il change si les données l’exigent. Les alertes d’anomalie expliquent leurs raisons (« Manque en caisse : 24 DT, habituel : 0 DT ») et le gérant indique « C’est normal » ou « À suivre » : ces avis servent d’étiquettes pour mesurer et améliorer la détection. Une alerte n’est jamais une preuve.
+
+Le **délai de livraison** de chaque fournisseur (Stock › Fournisseurs) améliore l’annonce des ruptures.
+
+**Fonctionnement** : le dossier `ml/` (Python) lit les données du serveur (`state.json`) sans jamais les modifier, compare les modèles et écrit le rapport et les prévisions dans `server-data/ml/` (`latest.json`, `runs.jsonl` pour suivre les performances dans le temps, `models/` pour le modèle retenu). Une petite API (FastAPI) les sert ; le serveur de l’application la relaie sur `/api/ml/*`, les tablettes ne parlent donc qu’à lui. Le service se réentraîne seul une fois par journée de service ; le bouton « Recalculer » le relance à la demande.
+
+```powershell
+pip install -r ml/requirements.txt
+```
+
+```powershell
+npm run ml
+```
+
+`npm run ml:train` entraîne une fois et affiche le résultat. Suivi des expériences avec MLflow (facultatif) : définir `MLFLOW_TRACKING_URI` (par exemple `file:./mlruns`) avant l’entraînement, puis `mlflow ui`.
+
+### Historique de démonstration
+
+Les modèles ont besoin de plusieurs semaines d’activité. Pour essayer tout de suite (ou tourner une vidéo), un historique réaliste de 4 mois peut être généré **dans un dossier séparé** (`server-data-demo`) : les vraies données ne sont jamais touchées.
+
+```powershell
+npm run demo:seed
+```
+
+```powershell
+npm run demo
+```
+
+`npm run demo` démarre l’application sur cet historique **et** le service de prévisions. Le générateur rejoue les vraies actions de l’application (commandes, postes, paiements, remises, annulations, remboursements, stock, caisses X/Z, pointages) avec des habitudes crédibles : heures de pointe, week-ends, saisons, jours fériés, promotions chicha, hausse de prix, oublis et retards de livraison, et quelques épisodes anormaux étiquetés (`ml-labels.json`) pour mesurer la détection. Options : `npm run demo:seed -- --days 180 --seed 7 --force`.
+
+> L’historique de démonstration pèse environ 30 Mo (4 mois) : chaque tablette le reçoit et l’enregistre. Arrêtez la démo et relancez `npm start` pour revenir aux vraies données ; chaque tablette garde une sauvegarde locale de ses données avant de changer de serveur (Réglages › Sauvegarde).
+
+Avec Docker Compose, le service `ml` démarre avec l’application, lit ses données en lecture seule et n’ouvre aucun port. La CI GitHub génère 90 jours d’historique, entraîne les 4 objectifs, vérifie qu’ils aboutissent et construit l’image du service.
+
 ## DevOps : GitHub Actions, SonarQube et monitoring
 
 ### CI sur GitHub
@@ -185,8 +230,11 @@ Pour arrêter les services sans supprimer les données : `docker compose down`. 
 ## Architecture
 
 ```
-server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, journal + sauvegardes)
+server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, journal + sauvegardes, relais /api/ml)
                mail.ts + reportEmail.ts (rapports X / Z par email, validation des adresses par code)
+               demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
+ml/            loungeflow_ml/ (Python) : data.py (lecture), sales.py, demand.py, stock.py, anomalies.py,
+               train.py (comparaison, rapport, MLflow), api.py (FastAPI) ; Dockerfile, requirements.txt
 src/
   data/        menu.ts (catalogue DA), seed.ts (comptes, tables, stock, paramètres)
   store/       core.ts (règles métier partagées appli + serveur), ctx.ts (heure / identifiants rejouables),
@@ -195,7 +243,7 @@ src/
   i18n/        index.ts (tr(), langue de l'appareil), en.ts / ar.ts (dictionnaires, clé = texte français), catalog.ts (noms du menu)
   lib/         calculs (totaux, TVA, rapports, présence), impression, export CSV, sauvegardes
   components/  UI, mise en page, tickets imprimables, encaissement
-  pages/       Login, Floor, Order, Station, Reservations, Cash, Catalog, Stock, Staff, History, Reports, Settings
+  pages/       Login, Floor, Order, Station, Reservations, Cash, Catalog, Stock, Staff, History, Reports, Forecasts, Settings
 ```
 
 React 19 · Vite · TypeScript · Tailwind CSS 4 · Zustand · lucide-react.
@@ -207,3 +255,4 @@ React 19 · Vite · TypeScript · Tailwind CSS 4 · Zustand · lucide-react.
 - Mode hors ligne complet (service worker) pour recharger l’application sans réseau.
 - Impression ESC/POS directe (sans passer par le navigateur), tiroir-caisse.
 - Fidélité clients, PIN chiffrés.
+- Archivage des journées anciennes : le serveur garderait tout l’historique (prévisions, rapports) mais n’enverrait aux tablettes que les dernières semaines. Après quelques mois d’activité (≈ 30 Mo), l’enregistrement local après chaque action devient sensible sur une tablette modeste.

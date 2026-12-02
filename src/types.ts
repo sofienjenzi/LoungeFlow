@@ -131,6 +131,8 @@ export interface Supplier {
   name: string;
   phone?: string;
   note?: string;
+  /** Délai habituel entre la commande et la livraison, en jours (prévision des ruptures) */
+  leadDays?: number;
 }
 
 export interface Table {

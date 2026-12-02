@@ -8,12 +8,26 @@ services:
       DATA_DIR: /app/server-data
       TZ: ${TZ:-Africa/Tunis}
       MAIL_DRY_RUN: ${MAIL_DRY_RUN:-0}
+      ML_URL: http://ml:8000
     ports:
       # Ouvert sur le réseau local : les tablettes se connectent à http://<IP-de-cette-machine>:3000
       - "3000:3000"
     volumes:
       - app-data:/app/server-data
     # Vérification de santé (/healthz) : définie dans le Dockerfile
+
+  # Prévisions (Python) : lit les données de l'application en lecture seule, réentraîne une fois par jour.
+  # Les tablettes y accèdent par l'application (/api/ml/*) : aucun port n'est ouvert.
+  ml:
+    build: ./ml
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Africa/Tunis}
+      DATA_DIR: /data
+      ML_OUTPUT_DIR: /ml-output
+    volumes:
+      - app-data:/data:ro
+      - ml-data:/ml-output
 
   # Les interfaces de supervision n'écoutent que sur cette machine par défaut (MONITORING_BIND dans .env) :
   # le Wi-Fi d'un café est souvent partagé avec les clients.
@@ -85,6 +99,7 @@ services:
 
 volumes:
   app-data:
+  ml-data:
   prometheus-data:
   grafana-data:
   sonarqube-db-data:

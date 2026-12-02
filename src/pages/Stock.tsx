@@ -500,6 +500,7 @@ function Suppliers() {
           <div key={s.id} className="flex items-center gap-4 border-b border-cream-100 px-5 py-3 last:border-0">
             <span className="flex-1 font-medium">{s.name}</span>
             <span className="text-sm text-ink-soft">{s.phone || '—'}</span>
+            <span className="w-32 text-end text-sm text-ink-soft">{s.leadDays ? tr('Livré en {0} j', [s.leadDays]) : '—'}</span>
             <span className="w-28 text-end text-sm text-ink-soft">{stockItems.filter((i) => i.supplierId === s.id).length} {tr("article(s)")}</span>
             <IconButton onClick={() => setEdit(s)}>
               <Pencil size={18} />
@@ -544,6 +545,16 @@ function Suppliers() {
             </Field>
             <Field label={tr("Téléphone")}>
               <input className={inputCls} value={edit.phone ?? ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} />
+            </Field>
+            <Field label={tr("Délai de livraison (jours)")} hint={tr("Utilisé par les prévisions pour annoncer les ruptures à temps.")}>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                className={inputCls}
+                value={edit.leadDays ?? ''}
+                onChange={(e) => setEdit({ ...edit, leadDays: e.target.value === '' ? undefined : Math.max(0, Math.round(Number(e.target.value))) })}
+              />
             </Field>
             <Field label={tr("Note")}>
               <input className={inputCls} value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} />

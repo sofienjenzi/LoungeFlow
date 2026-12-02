@@ -51,6 +51,49 @@ jobs:
         if: always()
         run: docker logs loungeflow-ci || true
 
+  # Machine learning : historique simulé (90 jours) → entraînement et comparaison des 4 objectifs
+  ml:
+    name: Machine learning (entraînement sur historique simulé)
+    runs-on: ubuntu-latest
+    env:
+      TZ: Africa/Tunis
+      DATA_DIR: ${{ github.workspace }}/server-data-demo
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+      - name: Install dependencies
+        run: |
+          npm ci
+          pip install -r ml/requirements.txt
+      - name: Generate demo history
+        run: npm run demo:seed -- --days 90
+      - name: Train and compare models
+        working-directory: ml
+        run: python -m loungeflow_ml.train
+      - name: Check that the 4 goals trained
+        run: |
+          python - <<'EOF'
+          import json, os, sys
+          r = json.load(open(os.path.join(os.environ["DATA_DIR"], "ml", "latest.json"), encoding="utf-8"))
+          for k, t in r["tasks"].items():
+              print(f"{t['title']}: {t['status']} → {t.get('selected', t.get('error'))}")
+          sys.exit(0 if all(t["status"] == "ok" for t in r["tasks"].values()) else 1)
+          EOF
+      - name: Build ML Docker image
+        run: docker build --tag loungeflow-ml:ci ml
+
   # SonarQube auto-hébergé : variable SONAR_HOST_URL + secret SONAR_TOKEN.
   # SonarQube Cloud : SONAR_HOST_URL=https://sonarcloud.io, sonar.organization dans sonar-project.properties,
   # et l'« Automatic Analysis » désactivée dans le projet.

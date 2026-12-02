@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
-  Bell, BookOpen, CalendarClock, ChartColumn, ChefHat, Coffee, FileClock, Flame, LayoutGrid, Lock, Package, RefreshCw, Settings, Users, Wallet, Wifi, WifiOff,
+  Bell, BookOpen, CalendarClock, ChartColumn, ChefHat, Coffee, FileClock, Flame, LayoutGrid, Lock, Package, RefreshCw, Settings, Sparkles, Users, Wallet, Wifi, WifiOff,
 } from 'lucide-react';
 import { useSync } from '../sync/client';
 import { LangSwitch } from './LangSwitch';
@@ -121,6 +121,7 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/personnel', label: tr("Personnel"), icon: <Users size={22} />, perm: 'staff' },
     { to: '/historique', label: tr("Historique"), icon: <FileClock size={22} />, perm: 'history' },
     { to: '/rapports', label: tr("Rapports"), icon: <ChartColumn size={22} />, perm: 'reports' },
+    { to: '/previsions', label: tr("Prévisions"), icon: <Sparkles size={22} />, perm: 'reports' },
     { to: '/parametres', label: tr("Réglages"), icon: <Settings size={22} />, perm: 'settings' },
   ];
 

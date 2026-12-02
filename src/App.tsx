@@ -19,6 +19,7 @@ import Stock from './pages/Stock';
 import Staff from './pages/Staff';
 import History from './pages/History';
 import Reports from './pages/Reports';
+import Forecasts from './pages/Forecasts';
 import SettingsPage from './pages/Settings';
 
 function Guard({ perm, or, children }: { perm: Perm; or?: Perm; children: ReactNode }) {
@@ -102,6 +103,7 @@ export default function App() {
             <Route path="/personnel" element={<Guard perm="staff"><Staff /></Guard>} />
             <Route path="/historique" element={<Guard perm="history"><History /></Guard>} />
             <Route path="/rapports" element={<Guard perm="reports"><Reports /></Guard>} />
+            <Route path="/previsions" element={<Guard perm="reports"><Forecasts /></Guard>} />
             <Route path="/parametres" element={<Guard perm="settings"><SettingsPage /></Guard>} />
             <Route path="*" element={<Navigate to={homeFor(user)} replace />} />
           </Routes>
