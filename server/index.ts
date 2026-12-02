@@ -14,6 +14,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
+import pg from 'pg';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createAppState, migrateData, pickData, SYNCED_ACTIONS, type AppState, type SyncedAction } from '../src/store/core';
 import { runInCtx, type ActionCtx } from '../src/store/ctx';
@@ -32,6 +33,9 @@ const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const JOURNAL = path.join(DATA_DIR, 'journal.ndjson');
 const BACKUPS = path.join(DATA_DIR, 'backups');
 const KEEP_BACKUPS = 30;
+const DATABASE_URL = process.env.DATABASE_URL;
+const db = DATABASE_URL ? new pg.Pool({ connectionString: DATABASE_URL }) : null;
+let dbWrite = Promise.resolve();
 const startedAt = Date.now();
 let websocketConnectionsTotal = 0;
 const syncActionsTotal = { success: 0, error: 0 };
@@ -108,6 +112,14 @@ function writeSnapshot() {
   fs.writeFileSync(`${STATE_FILE}.tmp`, body);
   fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
   fs.writeFileSync(JOURNAL, '');
+  if (db) {
+    const saved = JSON.parse(body) as { data: unknown; seq: number; serverId: string; acks: Record<string, number>; savedAt: string };
+    dbWrite = dbWrite.then(() => db.query(
+      `INSERT INTO app_state (id, payload, seq, updated_at) VALUES (1, $1::jsonb, $2, now())
+       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, seq = EXCLUDED.seq, updated_at = now()`,
+      [JSON.stringify(saved), saved.seq],
+    )).catch((e: Error) => console.error('Sauvegarde PostgreSQL impossible :', e.message));
+  }
   const day = new Date().toLocaleDateString('sv-SE'); // yyyy-mm-dd
   const backup = path.join(BACKUPS, `state-${day}.json`);
   if (!fs.existsSync(backup)) {
@@ -192,6 +204,13 @@ function commit(deviceId: string, clientSeq: number, name: SyncedAction, args: u
   const msg: Applied = { type: 'applied', seq, deviceId, clientSeq, name, args, ctx, error };
   const line = JSON.stringify(msg);
   fs.appendFileSync(JOURNAL, `${line}\n`);
+  if (db && !error) {
+    const payload = JSON.stringify({ app: 'da-coffee-server', serverId, seq, acks, savedAt: new Date().toISOString(), data: pickData(store.getState()) });
+    dbWrite = dbWrite.then(() => db.query(
+      `INSERT INTO app_state (id, payload, seq, updated_at) VALUES (1, $1::jsonb, $2, now())
+       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, seq = EXCLUDED.seq, updated_at = now()`, [payload, seq],
+    )).catch((e: Error) => console.error('Écriture PostgreSQL impossible :', e.message));
+  }
   for (const other of clients) if (other.ready) send(other, line);
   scheduleSnapshot();
   syncActionsTotal[error ? 'error' : 'success']++;
@@ -522,16 +541,24 @@ setInterval(() => {
   }
 }, 20000);
 
-function shutdown() {
+async function shutdown() {
   console.log('\nArrêt : enregistrement des données…');
   writeSnapshot();
+  await dbWrite;
+  await db?.end();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-load();
-server.listen(PORT, HOST, () => {
+async function start() {
+  if (db) {
+    await db.query('CREATE TABLE IF NOT EXISTS app_state (id smallint PRIMARY KEY CHECK (id = 1), payload jsonb NOT NULL, seq bigint NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+    const result = await db.query('SELECT payload FROM app_state WHERE id = 1');
+    if (result.rows[0]) fs.writeFileSync(STATE_FILE, JSON.stringify(result.rows[0].payload));
+  }
+  load();
+  server.listen(PORT, HOST, () => {
   const ips = Object.values(os.networkInterfaces())
     .flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal)
@@ -545,4 +572,6 @@ server.listen(PORT, HOST, () => {
   console.log(`   Fuseau horaire : ${process.env.TZ} · actions enregistrées : ${seq}`);
   const ms = mailer.status();
   console.log(`   Emails : ${ms.dryRun ? 'mode test (server-data/outbox)' : ms.smtp ? ms.smtp.host : 'non configuré'} · ${ms.recipients.length} adresse(s) validée(s)\n`);
-});
+  });
+}
+start().catch((e: Error) => { console.error('Démarrage impossible :', e.message); process.exit(1); });

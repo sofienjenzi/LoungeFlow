@@ -45,6 +45,14 @@ npm run build      # construit l'application (dist/)
 npm start          # serveur de synchro + application sur http://<ip-du-PC>:3000
 ```
 
+### PostgreSQL et données de vente
+
+Avec Docker Compose, PostgreSQL conserve l'état complet de l'application dans le volume `postgres-data`. Au premier démarrage, si la base est vide et qu'un `server-data/state.json` existe, le serveur le reprend et l'enregistre dans PostgreSQL. Ensuite, le serveur met à jour cet état après chaque action synchronisée ; le service ML lit l'état directement depuis PostgreSQL. Les instantanés JSON et journaux locaux restent également disponibles comme sauvegarde opérationnelle.
+
+Avant le premier `docker compose up`, copiez `.env.example` en `.env` et définissez un vrai `POSTGRES_PASSWORD`. Ne publiez pas le port PostgreSQL sur le réseau.
+
+La base ne peut pas reconstituer les ventes des six derniers mois sans source historique. Les seules données disponibles dans le dépôt sont de démonstration et ne doivent pas être interprétées comme des ventes réelles. Pour entraîner le modèle sur les six mois passés, il faut importer un export réel du logiciel de caisse précédent (dates/heures, produits, quantités, prix et annulations). L'application doit ensuite collecter les ventes réelles au quotidien ; six mois de données réelles ne seront disponibles qu'après six mois de collecte si aucun historique n'est importé.
+
 Développement : `npm run server` (serveur de synchro, port 3000) et `npm run dev` (http://localhost:5173, relié au serveur par proxy).
 Sans serveur lancé, l’application fonctionne seule sur l’appareil (mode autonome).
 

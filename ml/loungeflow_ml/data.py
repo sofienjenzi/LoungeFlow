@@ -7,6 +7,7 @@ La « journée de service » va de 5 h à 5 h, comme dans l'application.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,7 +69,14 @@ def _read_json(path: Path) -> dict | None:
 
 def load(state_file: Path | None = None) -> Dataset:
     path = state_file or config.STATE_FILE
-    raw = _read_json(path)
+    database_url = os.environ.get('DATABASE_URL')
+    if database_url and state_file is None:
+        import psycopg
+        with psycopg.connect(database_url) as connection:
+            row = connection.execute('SELECT payload FROM app_state WHERE id = 1').fetchone()
+        raw = row[0] if row else None
+    else:
+        raw = _read_json(path)
     if raw is None:
         raise FileNotFoundError(f"Données introuvables : {path}")
     d = raw.get("data", raw)

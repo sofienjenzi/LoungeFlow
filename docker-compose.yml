@@ -1,11 +1,30 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dacoffee}
+      POSTGRES_USER: ${POSTGRES_USER:-dacoffee}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-before-deploying}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   app:
     build: .
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       PORT: 3000
       HOST: 0.0.0.0
       DATA_DIR: /app/server-data
+      DATABASE_URL: postgres://${POSTGRES_USER:-dacoffee}:${POSTGRES_PASSWORD:-change-this-before-deploying}@postgres:5432/${POSTGRES_DB:-dacoffee}
       TZ: ${TZ:-Africa/Tunis}
       MAIL_DRY_RUN: ${MAIL_DRY_RUN:-0}
       ML_URL: http://ml:8000
@@ -25,6 +44,10 @@ services:
       TZ: ${TZ:-Africa/Tunis}
       DATA_DIR: /data
       ML_OUTPUT_DIR: /ml-output
+      DATABASE_URL: postgres://${POSTGRES_USER:-dacoffee}:${POSTGRES_PASSWORD:-change-this-before-deploying}@postgres:5432/${POSTGRES_DB:-dacoffee}
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - app-data:/data:ro
       - ml-data:/ml-output
@@ -98,6 +121,7 @@ services:
       - sonarqube-logs:/opt/sonarqube/logs
 
 volumes:
+  postgres-data:
   app-data:
   ml-data:
   prometheus-data:

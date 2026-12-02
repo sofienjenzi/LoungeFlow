@@ -8,6 +8,7 @@ statsmodels>=0.14
 joblib>=1.4
 fastapi>=0.115
 uvicorn>=0.30
+psycopg[binary]>=3.2
 
 # Facultatifs (détectés automatiquement s'ils sont installés) :
 #   mlflow     suivi des expériences et des versions de modèles (MLFLOW_TRACKING_URI)
