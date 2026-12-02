@@ -1118,4 +1118,9 @@ export const en: Record<string, string> = {
   "part des alertes justifiées": "share of justified alerts",
   "part des cas réels détectés": "share of real cases detected",
   "équilibre précision / rappel": "precision / recall balance",
+  "Cartes": "Cards",
+  "Tableau": "Table",
+  "Indisponible": "Unavailable",
+  "Visuel de la catégorie": "Category picture",
+  "Ajouter une image": "Add a picture",
 };

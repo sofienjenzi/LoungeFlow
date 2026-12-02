@@ -11,10 +11,14 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p server",
+    "test": "node --import tsx --test tests/core.test.ts tests/server.test.ts",
     "demo:seed": "tsx server/demo/history.ts",
     "demo": "tsx server/demo/serve.ts",
     "ml": "cd ml && python -m uvicorn loungeflow_ml.api:app --host 127.0.0.1 --port 8000",
-    "ml:train": "cd ml && python -m loungeflow_ml.train"
+    "ml:train": "cd ml && python -m loungeflow_ml.train",
+    "desktop:bundle": "node desktop/bundle.mjs",
+    "desktop:dev": "npm run build && npm run desktop:bundle && electron .",
+    "desktop:build": "npm run build && npm run desktop:bundle && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "@fontsource/cairo": "^5.3.0",
@@ -40,8 +44,63 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^41.0.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
+  },
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "com.dacoffee.gestion",
+    "productName": "DA Coffee",
+    "copyright": "DA Coffee",
+    "directories": {
+      "output": "release",
+      "buildResources": "desktop/resources"
+    },
+    "files": [
+      "desktop/main.cjs",
+      "desktop/server.bundle.cjs",
+      "desktop/resources/icon.png",
+      "dist/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "desktop/resources/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DA Coffee",
+      "uninstallDisplayName": "DA Coffee",
+      "artifactName": "DA-Coffee-${version}-installation.${ext}"
+    },
+    "portable": {
+      "artifactName": "DA-Coffee-${version}-portable.${ext}"
+    }
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

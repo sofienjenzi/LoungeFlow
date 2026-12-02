@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ImagePlus, Pencil, Plus, Search, Trash } from 'lucide-react';
+import { CakeSlice, Coffee, Croissant, Flame, ImagePlus, Martini, Pencil, Plus, Search, Sandwich, Trash, Utensils, CupSoda } from 'lucide-react';
 import { useApp, useCurrentUser } from '../store/store';
 import { askConfirm, toast } from '../store/ui';
 import { Badge, Button, Card, Field, IconButton, Modal, MoneyInput, NumberInput, PageHeader, Segmented, Toggle, inputCls } from '../components/ui';
@@ -45,6 +45,7 @@ function Products({ editable }: { editable: boolean }) {
   const [cat, setCat] = useState('all');
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<Product | null>(null);
+  const [view, setView] = useState<'cards' | 'table'>('cards');
 
   const list = useMemo(() => {
     const nq = normalize(q);
@@ -74,6 +75,10 @@ function Products({ editable }: { editable: boolean }) {
           ))}
         </select>
         <span className="text-sm text-ink-soft">{list.length} {tr("produit(s)")}</span>
+        <div className="flex rounded-xl border border-cream-300 bg-surface p-1">
+          <button onClick={() => setView('cards')} className={`rounded-lg px-3 py-2 text-xs font-semibold ${view === 'cards' ? 'bg-rust-600 text-white' : 'text-ink-soft'}`}>{tr('Cartes')}</button>
+          <button onClick={() => setView('table')} className={`rounded-lg px-3 py-2 text-xs font-semibold ${view === 'table' ? 'bg-rust-600 text-white' : 'text-ink-soft'}`}>{tr('Tableau')}</button>
+        </div>
         <div className="flex-1" />
         {editable && (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEdit(blank())}>
@@ -81,7 +86,24 @@ function Products({ editable }: { editable: boolean }) {
           </Button>
         )}
       </div>
-      <Card className="overflow-hidden">
+      {view === 'cards' ? (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          {list.map((p) => {
+            const category = categories.find((c) => c.id === p.categoryId);
+            return <button key={p.id} onClick={() => editable && setEdit(p)} className="group overflow-hidden rounded-2xl border border-cream-200 bg-surface text-start shadow-sm transition hover:-translate-y-1 hover:border-rust-300 hover:shadow-lg">
+              <div className="relative h-36 overflow-hidden bg-gradient-to-br from-cream-200 via-cream-100 to-rust-100">
+                {p.image || category?.image ? <img src={p.image || category?.image} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <div className="flex h-full items-center justify-center text-rust-700"><FamilyArt family={category?.family ?? 'snacks'} size={54} /></div>}
+                <span className={`absolute end-3 top-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur ${p.available ? 'bg-surface/90 text-emerald-700' : 'bg-surface/90 text-ink-soft'}`}>{p.available ? tr('Disponible') : tr('Indisponible')}</span>
+              </div>
+              <div className="p-4">
+                <div className="mb-1 flex items-start justify-between gap-3"><h3 className="font-semibold leading-tight text-ink">{dn(p)}</h3><span className="shrink-0 text-sm font-bold text-rust-700">{money(p.price)}</span></div>
+                <div className="text-xs text-ink-soft">{dn(category)} · {STATION_LABEL[p.station]}</div>
+                {p.description && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-soft">{p.description}</p>}
+              </div>
+            </button>;
+          })}
+        </div>
+      ) : <Card className="overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-cream-100 text-start text-xs tracking-wide text-ink-soft uppercase">
             <tr>
@@ -135,10 +157,21 @@ function Products({ editable }: { editable: boolean }) {
             })}
           </tbody>
         </table>
-      </Card>
+      </Card>}
       {edit && <ProductForm value={edit} onClose={() => setEdit(null)} />}
     </>
   );
+}
+
+function FamilyArt({ family, size = 28 }: { family: Category['family']; size?: number }) {
+  const Icon = family === 'boissons-chaudes' ? Coffee
+    : family === 'boissons-froides' ? CupSoda
+      : family === 'cocktails' ? Martini
+        : family === 'petit-dejeuner' ? Croissant
+          : family === 'plats' ? Utensils
+            : family === 'desserts' ? CakeSlice
+              : family === 'chicha' ? Flame : Sandwich;
+  return <Icon size={size} strokeWidth={1.5} />;
 }
 
 async function resizeImage(file: File, size = 320): Promise<string> {
@@ -354,25 +387,22 @@ function Categories({ editable }: { editable: boolean }) {
           </Button>
         </div>
       )}
-      <Card>
-        {categories
-          .slice()
-          .sort((a, b) => a.order - b.order)
-          .map((c) => (
-            <div key={c.id} className="flex items-center gap-4 border-b border-cream-100 px-5 py-3 last:border-0">
-              <span className="w-8 text-sm text-ink-soft tabular-nums">{c.order + 1}</span>
-              <span className="flex-1 font-medium">{dn(c)}</span>
-              <Badge>{FAMILY_LABEL[c.family]}</Badge>
-              <Badge className={STATION_COLOR[c.station]}>{STATION_LABEL[c.station]}</Badge>
-              <span className="w-24 text-end text-sm text-ink-soft">{products.filter((p) => p.categoryId === c.id).length} {tr("produits")}</span>
-              {editable && (
-                <IconButton onClick={() => setEdit(c)}>
-                  <Pencil size={18} />
-                </IconButton>
-              )}
-            </div>
-          ))}
-      </Card>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+        {categories.slice().sort((a, b) => a.order - b.order).map((c) => (
+          <Card key={c.id} className="group overflow-hidden !p-0">
+            <button onClick={() => editable && setEdit(c)} className="w-full text-start">
+              <div className="relative flex h-32 items-center justify-center overflow-hidden bg-gradient-to-br from-cream-200 via-cream-100 to-rust-100">
+                {c.image ? <img src={c.image} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <div className="text-rust-700"><FamilyArt family={c.family} size={48} /></div>}
+                <span className="absolute start-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-xs font-semibold text-ink-soft">{String(c.order + 1).padStart(2, '0')}</span>
+                {editable && <span className="absolute end-3 top-3 rounded-full bg-surface/90 p-2 text-ink-soft"><Pencil size={15} /></span>}
+              </div>
+              <div className="p-4"><h3 className="font-semibold text-ink">{dn(c)}</h3><p className="mt-1 text-xs text-ink-soft">{products.filter((p) => p.categoryId === c.id).length} {tr("produits")}</p>
+                <div className="mt-3 flex flex-wrap gap-2"><Badge>{FAMILY_LABEL[c.family]}</Badge><Badge className={STATION_COLOR[c.station]}>{STATION_LABEL[c.station]}</Badge></div>
+              </div>
+            </button>
+          </Card>
+        ))}
+      </div>
       {edit && (
         <Modal
           title={tr("Catégorie")}
@@ -406,6 +436,17 @@ function Categories({ editable }: { editable: boolean }) {
           }
         >
           <div className="grid grid-cols-2 gap-4">
+            <Field label={tr("Visuel de la catégorie")} className="col-span-2">
+              <div className="flex items-center gap-4 rounded-2xl border border-dashed border-cream-300 p-3">
+                <div className="flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-cream-200 to-rust-100 text-rust-700">
+                  {edit.image ? <img src={edit.image} alt="" className="h-full w-full object-cover" /> : <FamilyArt family={edit.family} size={34} />}
+                </div>
+                <label className="cursor-pointer rounded-xl border border-cream-300 px-4 py-2 text-sm font-medium hover:bg-cream-100"><ImagePlus size={16} className="me-2 inline" />{edit.image ? tr("Changer") : tr("Ajouter une image")}
+                  <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setEdit({ ...edit, image: await resizeImage(f, 480) }); }} />
+                </label>
+                {edit.image && <Button size="sm" variant="ghost" onClick={() => setEdit({ ...edit, image: undefined })}>{tr("Retirer")}</Button>}
+              </div>
+            </Field>
             <Field label={tr("Nom")} className="col-span-2">
               <input className={inputCls} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
             </Field>

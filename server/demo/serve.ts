@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.DATA_DIR ??= path.join(ROOT, 'server-data-demo');
 process.env.ML_URL ??= 'http://127.0.0.1:8000';
+// La démo n'écrit jamais dans la vraie base PostgreSQL (DEMO_DATABASE_URL pour une base de démonstration dédiée)
+process.env.DATABASE_URL = process.env.DEMO_DATABASE_URL ?? '';
 
 if (!fs.existsSync(path.join(process.env.DATA_DIR, 'state.json'))) {
   console.error('✘ Pas d’historique de démonstration. Lancez d’abord : npm run demo:seed');

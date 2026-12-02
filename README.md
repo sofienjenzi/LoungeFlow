@@ -45,9 +45,43 @@ npm run build      # construit l'application (dist/)
 npm start          # serveur de synchro + application sur http://<ip-du-PC>:3000
 ```
 
+Tests automatiques (règles métier d'encaissement et de caisse, serveur réel, reprise après arrêt brutal) :
+
+```powershell
+npm test
+```
+
+Avec `TEST_DATABASE_URL` (une base PostgreSQL **dédiée aux tests**, elle est vidée), le test de reprise depuis PostgreSQL s'exécute aussi.
+
+### Application Windows (.exe)
+
+Pas besoin d'installer Node.js sur le PC de caisse : l'application Windows contient le serveur et ouvre la fenêtre de caisse. Les tablettes du même Wi-Fi se connectent à l'adresse affichée dans le titre de la fenêtre (menu **Aide › Adresse pour les tablettes**). Au premier lancement, autorisez « DA Coffee » dans le pare-feu Windows (réseau privé).
+
+```powershell
+npm run desktop:build
+```
+
+Deux fichiers dans `release/` :
+- `DA-Coffee-<version>-installation.exe` : installateur (raccourcis Bureau et menu Démarrer, désinstallation propre). **Recommandé** pour le PC de caisse : démarrage rapide.
+- `DA-Coffee-<version>-portable.exe` : un seul fichier, sans installation (se décompresse à chaque lancement, donc plus lent à démarrer).
+
+Données : `%APPDATA%\DA Coffee\server-data` (même format que `server-data/`, sauvegardes quotidiennes comprises). Réglages : `%APPDATA%\DA Coffee\desktop-config.json`, créé au premier lancement (menu **Aide › Dossier des données et réglages**) :
+
+```json
+{ "port": 3000, "lanAccess": true, "databaseUrl": "", "mlUrl": "" }
+```
+
+`lanAccess: false` réserve l'application à ce PC ; `databaseUrl` active PostgreSQL (ex. `postgres://utilisateur:motdepasse@serveur:5432/dacoffee`, base installée séparément) ; `mlUrl` indique le service de prévisions s'il tourne ailleurs. Une seule fenêtre peut être ouverte à la fois ; si un serveur DA Coffee tourne déjà sur ce port (`npm start`), la fenêtre s'y connecte. La fermeture de la fenêtre enregistre les données. En cas de problème d'affichage (vieux pilote graphique, machine virtuelle, bureau à distance), l'application redémarre seule en mode graphique de secours.
+
+Construction : le serveur est assemblé en un seul fichier (`desktop/bundle.mjs`, esbuild), l'installateur ne contient donc que ce fichier, l'application construite (`dist/`) et le lanceur (`desktop/main.cjs`). Node.js 22.12 ou plus récent est recommandé pour construire. La CI construit les deux exécutables sur Windows, démarre l'exe pour de vrai (`DA_COFFEE_SMOKE=1`) et les met à disposition dans l'onglet *Actions*.
+
 ### PostgreSQL et données de vente
 
-Avec Docker Compose, PostgreSQL conserve l'état complet de l'application dans le volume `postgres-data`. Au premier démarrage, si la base est vide et qu'un `server-data/state.json` existe, le serveur le reprend et l'enregistre dans PostgreSQL. Ensuite, le serveur met à jour cet état après chaque action synchronisée ; le service ML lit l'état directement depuis PostgreSQL. Les instantanés JSON et journaux locaux restent également disponibles comme sauvegarde opérationnelle.
+Avec Docker Compose (ou `databaseUrl` dans l'application Windows), PostgreSQL conserve les données dans deux tables :
+- `app_journal` : **chaque action** validée (une ligne légère par vente, annulation, clôture…) ;
+- `app_state` : l'état complet, réécrit toutes les 30 minutes d'activité (`PG_SNAPSHOT_MINUTES`), à chaque clôture de journée (Z) et à l'arrêt ; les actions qu'il contient sont alors retirées du journal.
+
+L'état complet n'est donc jamais réécrit à chaque action (il pèse plusieurs dizaines de Mo après quelques mois). Au démarrage, le serveur repart de la source la plus récente, fichiers locaux ou PostgreSQL : si le disque est perdu ou remplacé, tout est repris depuis la base, et la version écartée est gardée en copie dans `backups/`. Le service de prévisions lit l'état complet dans PostgreSQL (repli sur `state.json` si la base est indisponible). Utilisez une base par installation : la démo (`npm run demo`) n'écrit jamais dans la base configurée.
 
 Avant le premier `docker compose up`, copiez `.env.example` en `.env` et définissez un vrai `POSTGRES_PASSWORD`. Ne publiez pas le port PostgreSQL sur le réseau.
 
@@ -240,7 +274,10 @@ Pour arrêter les services sans supprimer les données : `docker compose down`. 
 ```
 server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, journal + sauvegardes, relais /api/ml)
                mail.ts + reportEmail.ts (rapports X / Z par email, validation des adresses par code)
+               storage-pg.ts (PostgreSQL : journal des actions + état complet périodique, reprise)
                demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
+desktop/       main.cjs (application Windows Electron), bundle.mjs (serveur en un fichier), resources/ (icône)
+tests/         core.test.ts (règles métier), server.test.ts (serveur réel, arrêt brutal, reprise PostgreSQL)
 ml/            loungeflow_ml/ (Python) : data.py (lecture), sales.py, demand.py, stock.py, anomalies.py,
                train.py (comparaison, rapport, MLflow), api.py (FastAPI) ; Dockerfile, requirements.txt
 src/

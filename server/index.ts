@@ -5,7 +5,9 @@
  * - Reçoit les actions des appareils par WebSocket (/sync), fixe leur ordre et les diffuse à tous
  * - Conserve les données sur disque : server-data/state.json + journal.ndjson + backups/ (30 jours)
  *
- * Lancement : npm start   (variables : PORT, HOST, DATA_DIR, TZ)
+ * - Facultatif : PostgreSQL (DATABASE_URL) reçoit chaque action et un état complet périodique (storage-pg.ts)
+ *
+ * Lancement : npm start   (variables : PORT, HOST, DATA_DIR, TZ, DATABASE_URL, ML_URL)
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -14,17 +16,17 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import pg from 'pg';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createAppState, migrateData, pickData, SYNCED_ACTIONS, type AppState, type SyncedAction } from '../src/store/core';
 import { runInCtx, type ActionCtx } from '../src/store/ctx';
 import type { CashSession, ZReport } from '../src/types';
 import { createMailer } from './mail';
 import { xReportMail, zReportMail } from './reportEmail';
+import { openPgStorage, type PgStorage } from './storage-pg';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(process.env.APP_ROOT ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DIST = path.join(ROOT, 'dist');
@@ -34,8 +36,11 @@ const JOURNAL = path.join(DATA_DIR, 'journal.ndjson');
 const BACKUPS = path.join(DATA_DIR, 'backups');
 const KEEP_BACKUPS = 30;
 const DATABASE_URL = process.env.DATABASE_URL;
-const db = DATABASE_URL ? new pg.Pool({ connectionString: DATABASE_URL }) : null;
-let dbWrite = Promise.resolve();
+/** Intervalle entre deux états complets dans PostgreSQL (le journal couvre l'intervalle) */
+const PG_SNAPSHOT_MS = Math.max(1, Number(process.env.PG_SNAPSHOT_MINUTES ?? 30)) * 60_000;
+let pgStore: PgStorage | null = null;
+let lastPgSnapshot = 0;
+let pgSnapshotTimer: NodeJS.Timeout | undefined;
 const startedAt = Date.now();
 let websocketConnectionsTotal = 0;
 const syncActionsTotal = { success: 0, error: 0 };
@@ -104,7 +109,8 @@ function load() {
 let snapshotTimer: NodeJS.Timeout | undefined;
 let sinceSnapshot = 0;
 
-function writeSnapshot() {
+/** Écrit l'état complet sur disque ; dans PostgreSQL au plus toutes les PG_SNAPSHOT_MINUTES (ou si `toDatabase`) */
+function writeSnapshot(toDatabase = false) {
   clearTimeout(snapshotTimer);
   snapshotTimer = undefined;
   sinceSnapshot = 0;
@@ -112,13 +118,19 @@ function writeSnapshot() {
   fs.writeFileSync(`${STATE_FILE}.tmp`, body);
   fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
   fs.writeFileSync(JOURNAL, '');
-  if (db) {
-    const saved = JSON.parse(body) as { data: unknown; seq: number; serverId: string; acks: Record<string, number>; savedAt: string };
-    dbWrite = dbWrite.then(() => db.query(
-      `INSERT INTO app_state (id, payload, seq, updated_at) VALUES (1, $1::jsonb, $2, now())
-       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, seq = EXCLUDED.seq, updated_at = now()`,
-      [JSON.stringify(saved), saved.seq],
-    )).catch((e: Error) => console.error('Sauvegarde PostgreSQL impossible :', e.message));
+  if (pgStore) {
+    const due = Date.now() - lastPgSnapshot >= PG_SNAPSHOT_MS;
+    if (toDatabase || due) {
+      clearTimeout(pgSnapshotTimer);
+      pgSnapshotTimer = undefined;
+      lastPgSnapshot = Date.now();
+      pgStore.saveSnapshot(seq, body);
+    } else if (!pgSnapshotTimer) {
+      pgSnapshotTimer = setTimeout(() => {
+        pgSnapshotTimer = undefined;
+        writeSnapshot(true);
+      }, PG_SNAPSHOT_MS - (Date.now() - lastPgSnapshot));
+    }
   }
   const day = new Date().toLocaleDateString('sv-SE'); // yyyy-mm-dd
   const backup = path.join(BACKUPS, `state-${day}.json`);
@@ -204,15 +216,11 @@ function commit(deviceId: string, clientSeq: number, name: SyncedAction, args: u
   const msg: Applied = { type: 'applied', seq, deviceId, clientSeq, name, args, ctx, error };
   const line = JSON.stringify(msg);
   fs.appendFileSync(JOURNAL, `${line}\n`);
-  if (db && !error) {
-    const payload = JSON.stringify({ app: 'da-coffee-server', serverId, seq, acks, savedAt: new Date().toISOString(), data: pickData(store.getState()) });
-    dbWrite = dbWrite.then(() => db.query(
-      `INSERT INTO app_state (id, payload, seq, updated_at) VALUES (1, $1::jsonb, $2, now())
-       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, seq = EXCLUDED.seq, updated_at = now()`, [payload, seq],
-    )).catch((e: Error) => console.error('Écriture PostgreSQL impossible :', e.message));
-  }
+  pgStore?.appendAction(seq, line);
   for (const other of clients) if (other.ready) send(other, line);
-  scheduleSnapshot();
+  // Clôture de journée : état complet tout de suite dans PostgreSQL (le service de prévisions le lit)
+  if (name === 'closeDay' && !error) writeSnapshot(true);
+  else scheduleSnapshot();
   syncActionsTotal[error ? 'error' : 'success']++;
   if (!error) afterAction(name, result);
 }
@@ -333,6 +341,16 @@ function serveMetrics(res: http.ServerResponse) {
     '# HELP process_heap_total_bytes Process heap allocated in bytes.',
     '# TYPE process_heap_total_bytes gauge',
     `process_heap_total_bytes ${memory.heapTotal}`,
+    ...(pgStore
+      ? [
+          '# HELP da_coffee_postgres_pending_writes PostgreSQL writes waiting in the queue.',
+          '# TYPE da_coffee_postgres_pending_writes gauge',
+          `da_coffee_postgres_pending_writes ${pgStore.stats().pending}`,
+          '# HELP da_coffee_postgres_errors_total PostgreSQL write errors since start.',
+          '# TYPE da_coffee_postgres_errors_total counter',
+          `da_coffee_postgres_errors_total ${pgStore.stats().errors}`,
+        ]
+      : []),
   ];
   res.writeHead(200, {
     'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
@@ -541,23 +559,66 @@ setInterval(() => {
   }
 }, 20000);
 
+let stopping = false;
 async function shutdown() {
+  if (stopping) return;
+  stopping = true;
   console.log('\nArrêt : enregistrement des données…');
-  writeSnapshot();
-  await dbWrite;
-  await db?.end();
+  try {
+    writeSnapshot(true);
+    await pgStore?.close();
+  } catch (e) {
+    console.error('Enregistrement à l’arrêt incomplet :', (e as Error).message);
+  }
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-async function start() {
-  if (db) {
-    await db.query('CREATE TABLE IF NOT EXISTS app_state (id smallint PRIMARY KEY CHECK (id = 1), payload jsonb NOT NULL, seq bigint NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
-    const result = await db.query('SELECT payload FROM app_state WHERE id = 1');
-    if (result.rows[0]) fs.writeFileSync(STATE_FILE, JSON.stringify(result.rows[0].payload));
+/** Dernière action connue sur disque (instantané + journal) */
+function localLastSeq() {
+  let last = 0;
+  if (fs.existsSync(STATE_FILE)) last = Number((JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as { seq?: number }).seq ?? 0);
+  if (fs.existsSync(JOURNAL)) {
+    for (const line of fs.readFileSync(JOURNAL, 'utf8').split('\n')) {
+      try {
+        if (line.trim()) last = Math.max(last, Number((JSON.parse(line) as { seq?: number }).seq ?? 0));
+      } catch {
+        /* ligne incomplète */
+      }
+    }
   }
-  load();
+  return last;
+}
+
+/**
+ * PostgreSQL et disque peuvent avoir pris du retard l'un sur l'autre (arrêt brutal, disque remplacé…) :
+ * on repart de la source qui contient la dernière action, et l'autre est gardée en copie.
+ */
+async function recoverFromDatabase(storage: PgStorage) {
+  const latest = await storage.loadLatest();
+  const local = localLastSeq();
+  if (latest.lastSeq <= local) return;
+  if (!latest.snapshot && latest.journal.length && Number((JSON.parse(latest.journal[0]) as { seq: number }).seq) > local + 1) {
+    throw new Error('le journal PostgreSQL ne fait pas suite aux données locales : restaurez une sauvegarde');
+  }
+  if (fs.existsSync(STATE_FILE)) fs.copyFileSync(STATE_FILE, path.join(BACKUPS, `state-avant-reprise-${Date.now()}.json`));
+  if (latest.snapshot) fs.writeFileSync(STATE_FILE, latest.snapshot);
+  fs.writeFileSync(JOURNAL, latest.journal.length ? `${latest.journal.join('\n')}\n` : '');
+  console.log(`↺ Reprise depuis PostgreSQL : ${latest.lastSeq - local} action(s) plus récentes que les données locales`);
+}
+
+server.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `✘ Le port ${PORT} est déjà utilisé (un autre serveur DA Coffee est-il lancé ?).` : `✘ Serveur HTTP : ${e.message}`);
+  process.exit(1);
+});
+
+async function start() {
+  if (DATABASE_URL) {
+    pgStore = await openPgStorage(DATABASE_URL);
+    await recoverFromDatabase(pgStore);
+  }
+  load(); // le premier instantané part aussi vers PostgreSQL
   server.listen(PORT, HOST, () => {
   const ips = Object.values(os.networkInterfaces())
     .flat()
@@ -571,7 +632,8 @@ async function start() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) console.log('   ⚠ dist/ absent : lancez « npm run build » pour servir l’application.');
   console.log(`   Fuseau horaire : ${process.env.TZ} · actions enregistrées : ${seq}`);
   const ms = mailer.status();
-  console.log(`   Emails : ${ms.dryRun ? 'mode test (server-data/outbox)' : ms.smtp ? ms.smtp.host : 'non configuré'} · ${ms.recipients.length} adresse(s) validée(s)\n`);
+  console.log(`   Emails : ${ms.dryRun ? 'mode test (server-data/outbox)' : ms.smtp ? ms.smtp.host : 'non configuré'} · ${ms.recipients.length} adresse(s) validée(s)`);
+  console.log(`   PostgreSQL : ${pgStore ? `oui (état complet toutes les ${PG_SNAPSHOT_MS / 60_000} min + journal à chaque action)` : 'non (fichiers locaux seulement)'}\n`);
   });
 }
 start().catch((e: Error) => { console.error('Démarrage impossible :', e.message); process.exit(1); });

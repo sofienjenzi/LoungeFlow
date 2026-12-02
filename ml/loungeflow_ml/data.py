@@ -67,16 +67,27 @@ def _read_json(path: Path) -> dict | None:
         return None
 
 
+def _read_database(url: str) -> dict | None:
+    """Dernier état complet enregistré par le serveur dans PostgreSQL (table app_state)."""
+    try:
+        import psycopg
+
+        with psycopg.connect(url, connect_timeout=10) as connection:
+            row = connection.execute("SELECT payload FROM app_state WHERE id = 1").fetchone()
+        return row[0] if row else None
+    except Exception as e:  # noqa: BLE001 – base indisponible : on se replie sur le fichier
+        print(f"PostgreSQL indisponible ({e}) : lecture de {config.STATE_FILE}")
+        return None
+
+
 def load(state_file: Path | None = None) -> Dataset:
     path = state_file or config.STATE_FILE
-    database_url = os.environ.get('DATABASE_URL')
+    raw, source = None, str(path)
+    database_url = os.environ.get("DATABASE_URL")
     if database_url and state_file is None:
-        import psycopg
-        with psycopg.connect(database_url) as connection:
-            row = connection.execute('SELECT payload FROM app_state WHERE id = 1').fetchone()
-        raw = row[0] if row else None
-    else:
-        raw = _read_json(path)
+        raw, source = _read_database(database_url), "PostgreSQL (app_state)"
+    if raw is None:
+        raw, source = _read_json(path), str(path)
     if raw is None:
         raise FileNotFoundError(f"Données introuvables : {path}")
     d = raw.get("data", raw)
@@ -189,7 +200,7 @@ def load(state_file: Path | None = None) -> Dataset:
     last_day = min(days.max(), service_today() - pd.Timedelta(days=1))
     return Dataset(
         users, products, categories, stock_items, suppliers, orders, lines, invoices, movements, cash, logs, labels, promotions,
-        first_day, last_day, str(path),
+        first_day, last_day, source,
     )
 
 

@@ -1118,4 +1118,9 @@ export const ar: Record<string, string> = {
   "part des alertes justifiées": "نسبة التنبيهات المبرَّرة",
   "part des cas réels détectés": "نسبة الحالات الحقيقية المكتشفة",
   "équilibre précision / rappel": "التوازن بين الدقة والاسترجاع",
+  "Cartes": "بطاقات",
+  "Tableau": "جدول",
+  "Indisponible": "غير متوفر",
+  "Visuel de la catégorie": "صورة الصنف",
+  "Ajouter une image": "إضافة صورة",
 };

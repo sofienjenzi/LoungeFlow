@@ -38,6 +38,9 @@ const recordingCreator: StateCreator<AppState> = (set, get, api) => {
 let pendingWrite: { name: string; value: StorageValue<Data> } | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
+const whenIdle = (fn: () => void) =>
+  typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 0);
+
 function flushWrite() {
   if (writeTimer) clearTimeout(writeTimer);
   writeTimer = null;
@@ -53,7 +56,9 @@ const storage: PersistStorage<Data> = {
   },
   setItem: (name, value) => {
     pendingWrite = { name, value };
-    if (!writeTimer) writeTimer = setTimeout(flushWrite, 600);
+    // Écriture regroupée (une série d'actions = une seule écriture) et faite quand l'écran est au repos :
+    // l'historique grossit avec les mois, la sérialiser à chaque toucher ralentirait la tablette
+    if (!writeTimer) writeTimer = setTimeout(() => whenIdle(flushWrite), 1500);
   },
   removeItem: (name) => idbDel(name),
 };

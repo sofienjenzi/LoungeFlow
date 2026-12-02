@@ -1,5 +1,6 @@
 node_modules
 dist
+release
 server-data
 *.local
 .env
@@ -16,3 +17,4 @@ server-data-demo
 __pycache__/
 *.pyc
 mlruns/
+desktop/server.bundle.cjs

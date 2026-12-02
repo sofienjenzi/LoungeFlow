@@ -66,6 +66,7 @@ export interface Category {
   family: Family;
   station: Station;
   order: number;
+  image?: string;
 }
 
 export interface RecipeItem {
