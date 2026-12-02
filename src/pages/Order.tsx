@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowLeftRight, Ban, Ellipsis, Gift, Percent, Printer, Receipt, Search, Send, StickyNote, Trash, UserRound, Users, Wallet, X,
+  ArrowLeft, ArrowLeftRight, Ban, Ellipsis, Gift, Grid2X2, List, Percent, Plus, Printer, Receipt, Search, Send, ShoppingCart, StickyNote, Trash, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { useApp, useCurrentUser } from '../store/store';
 import { askApproval, askConfirm, askReason, authorize, toast } from '../store/ui';
 import { Badge, Button, Field, IconButton, Modal, MoneyInput, NumberInput, Qty, Segmented, inputCls } from '../components/ui';
 import { PaymentModal } from '../components/PaymentModal';
-import { printBill, printPrep } from '../components/printing';
+import { printBill, reprintPrep } from '../components/printing';
 import { QUICK_NOTES } from '../data/menu';
 import { money, moneyShort, normalize, time } from '../lib/format';
 import { can, hasPrivilege, STATION_COLOR, STATION_DOT, STATION_LABEL, ZONE_LABEL } from '../lib/permissions';
 import { happyHourActive, lineAmount, orderPaid, orderTotals } from '../lib/totals';
 import { orderLabel, userName } from '../lib/labels';
-import type { LineOption, LineStatus, Order, OrderLine, Product, Table } from '../types';
+import { foodEmoji } from '../lib/food-emoji';
+import type { Family, LineOption, LineStatus, Order, OrderLine, Product, Table } from '../types';
 import { dn } from '../i18n';
 import { lineName, noteText, optionName } from '../i18n/catalog';
 import { tr } from '../i18n';
@@ -30,6 +31,17 @@ const LINE_STATUS: Record<LineStatus, { label: string; cls: string }> = {
 
 const CANCEL_REASONS = ['Erreur de saisie', 'Client a changé d’avis', 'Produit indisponible', 'Attente trop longue', 'Produit non conforme'];
 
+const FAMILY_VISUAL: Record<Family, { emoji: string; tint: string }> = {
+  'petit-dejeuner': { emoji: '🥐', tint: 'from-amber-200 via-orange-100 to-yellow-50' },
+  'boissons-chaudes': { emoji: '☕', tint: 'from-orange-200 via-amber-100 to-stone-50' },
+  'boissons-froides': { emoji: '🥤', tint: 'from-sky-200 via-cyan-100 to-blue-50' },
+  cocktails: { emoji: '🍹', tint: 'from-fuchsia-200 via-rose-100 to-orange-50' },
+  plats: { emoji: '🍽️', tint: 'from-emerald-200 via-lime-100 to-yellow-50' },
+  snacks: { emoji: '🥪', tint: 'from-orange-200 via-rose-100 to-amber-50' },
+  desserts: { emoji: '🍰', tint: 'from-pink-200 via-rose-100 to-violet-50' },
+  chicha: { emoji: '💨', tint: 'from-violet-200 via-purple-100 to-fuchsia-50' },
+};
+
 export default function OrderPage() {
   const { orderId } = useParams();
   const navigate = useNavigate();
@@ -40,6 +52,7 @@ export default function OrderPage() {
 
   const [catId, setCatId] = useState<string>(categories[0]?.id ?? '');
   const [query, setQuery] = useState('');
+  const [productView, setProductView] = useState<'grid' | 'list'>('grid');
   const [productModal, setProductModal] = useState<Product | null>(null);
   const [lineModal, setLineModal] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState<false | { mode: 'all' | 'items'; cashierId: string }>(false);
@@ -89,7 +102,7 @@ export default function OrderPage() {
       .filter((x) => x.n > 0)
       .map((x) => `${STATION_LABEL[x.s]} (${x.n})`)
       .join(', ');
-    if (settings.autoPrintPrep) printPrep(order.id, res.lines);
+    // Le bon de chaque poste est imprimé automatiquement par le serveur (aucune fenêtre, aucune confirmation)
     toast(tr("Envoyé : {0}", [byStation]));
     navigate('/salle');
   };
@@ -140,35 +153,61 @@ export default function OrderPage() {
   };
 
   return (
-    <div className="flex h-full">
-      {/* Catégories */}
-      <div className="flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-e border-cream-200 bg-cream-50 p-2">
-        {categories
-          .slice()
-          .sort((a, b) => a.order - b.order)
-          .map((c) => (
-            <button
-              key={c.id}
-              onClick={() => {
-                setCatId(c.id);
-                setQuery('');
-              }}
-              className={`flex items-center gap-2 rounded-xl px-3 py-3 text-start text-sm font-medium transition-colors ${
-                catId === c.id && !query ? 'bg-rust-600 text-white shadow-sm' : 'text-ink hover:bg-cream-200'
-              }`}
-            >
-              <span className={`h-2 w-2 shrink-0 rounded-full ${STATION_DOT[c.station]}`} />
-              {dn(c)}
-            </button>
-          ))}
-      </div>
+    <div className="flex h-full min-h-0 bg-cream-100">
+      {/* Catégories : liste défilante, carte d'ambiance fixée en bas */}
+      <aside className="flex w-64 shrink-0 flex-col border-e border-cream-200 bg-cream-50">
+        <div className="flex items-center gap-2 px-5 pt-4 pb-3 text-[15px] font-semibold text-ink">
+          <Grid2X2 size={18} className="text-rust-600" />
+          <span>{tr('Catégories')}</span>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3">
+          {categories
+            .slice()
+            .sort((a, b) => a.order - b.order)
+            .map((c) => {
+              const active = catId === c.id && !query;
+              const count = products.filter((p) => p.categoryId === c.id).length;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => {
+                    setCatId(c.id);
+                    setQuery('');
+                  }}
+                  className={`flex min-h-[56px] shrink-0 items-center gap-3 rounded-2xl px-3 py-2 text-start text-sm font-semibold transition-all duration-150 ${
+                    active ? 'bg-rust-600 text-white shadow-md shadow-rust-900/15' : 'bg-surface text-ink shadow-sm ring-1 ring-cream-200/70 hover:ring-cream-300 hover:shadow-md'
+                  }`}
+                >
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[22px] leading-none ${active ? 'bg-white/15' : `bg-gradient-to-br ${(FAMILY_VISUAL[c.family] ?? FAMILY_VISUAL.snacks).tint}`}`}
+                    aria-hidden
+                  >
+                    {foodEmoji([c.name], c.family)}
+                  </span>
+                  <span className="line-clamp-2 min-w-0 flex-1 leading-tight">{dn(c)}</span>
+                  <span className={`min-w-7 rounded-full px-2 py-0.5 text-center text-xs font-bold tabular-nums ${active ? 'bg-white/20 text-white' : 'bg-cream-100 text-ink-soft'}`}>{count}</span>
+                </button>
+              );
+            })}
+        </div>
+        <div className="hidden shrink-0 p-3 pt-0 [@media(min-height:780px)]:block">
+          <div className="relative h-40 overflow-hidden rounded-2xl shadow-lg shadow-rust-900/15">
+            <img src="/products/cappuccino.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#3b2016] via-[#3b2016]/60 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 p-4 text-center text-white">
+              <div className="font-display text-2xl italic">{tr('Bon Café !')}</div>
+              <p className="mt-0.5 text-xs leading-snug text-white/85">{tr('Une pause gourmande à tout moment…')}</p>
+            </div>
+          </div>
+        </div>
+      </aside>
 
       {/* Produits */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-cream-200 bg-cream-50/60 p-3">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 p-3 pb-1">
           <div className="relative flex-1">
-            <Search size={18} className="absolute top-1/2 start-3 -translate-y-1/2 text-ink-soft" />
-            <input className={`${inputCls} ps-10`} placeholder={tr("Rechercher un article…")} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Search size={18} className="absolute top-1/2 start-4 -translate-y-1/2 text-ink-soft" />
+            <input className={`${inputCls} h-12 rounded-2xl border-cream-200 ps-11 shadow-sm placeholder:text-ink-soft/70`} placeholder={tr("Rechercher un produit…")} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query && (
               <button className="absolute top-1/2 end-3 -translate-y-1/2 text-ink-soft" onClick={() => setQuery('')}>
                 <X size={18} />
@@ -176,44 +215,66 @@ export default function OrderPage() {
             )}
           </div>
           {hh && <Badge className="bg-amber-400 px-3 py-1.5 text-sm text-ink">{tr("Happy hour −")}{settings.happyHour.percent} %</Badge>}
+          <div className="flex items-center rounded-xl bg-surface p-1 shadow-sm ring-1 ring-cream-200">
+            <button aria-label={tr('Vue grille')} onClick={() => setProductView('grid')} className={`rounded-lg p-2 ${productView === 'grid' ? 'bg-rust-600 text-white shadow-sm' : 'text-ink-soft hover:bg-cream-100'}`}><Grid2X2 size={18} /></button>
+            <button aria-label={tr('Vue liste')} onClick={() => setProductView('list')} className={`rounded-lg p-2 ${productView === 'list' ? 'bg-rust-600 text-white shadow-sm' : 'text-ink-soft hover:bg-cream-100'}`}><List size={18} /></button>
+          </div>
         </div>
-        <div className="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 overflow-y-auto p-3">
+        <div className={`flex-1 overflow-y-auto p-3 ${productView === 'grid' ? 'grid auto-rows-min grid-cols-[repeat(auto-fill,minmax(176px,1fr))] content-start gap-3' : 'flex flex-col gap-2'}`}>
           {visibleProducts.map((p) => {
             const discounted = hh && settings.happyHour.categoryIds.includes(p.categoryId);
+            const category = categories.find((c) => c.id === p.categoryId);
+            const family = category?.family ?? 'snacks';
+            const art = FAMILY_VISUAL[family] ?? FAMILY_VISUAL.snacks;
+            const emoji = foodEmoji([p.name, category?.name], family);
+            const image = p.image || category?.image;
+            const price = moneyShort(discounted ? Math.round((p.price * (100 - settings.happyHour.percent)) / 100) : p.price);
             return (
               <button
                 key={p.id}
                 onClick={() => onProduct(p)}
-                disabled={!editable}
-                className={`relative flex min-h-[104px] flex-col overflow-hidden rounded-2xl border border-cream-200 bg-surface p-3 text-start shadow-sm transition active:scale-[0.97] ${
-                  !p.available ? 'opacity-45' : ''
-                }`}
+                disabled={!editable || !p.available}
+                className={`group relative overflow-hidden rounded-[20px] bg-surface text-start shadow-[0_2px_10px_rgba(74,43,28,0.07)] ring-1 ring-cream-200/80 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(74,43,28,0.14)] hover:ring-rust-200 active:scale-[0.98] ${productView === 'grid' ? 'flex flex-col p-2' : 'flex min-h-[84px] items-center gap-4 p-2'} ${!p.available ? 'opacity-55' : ''}`}
               >
-                {p.image && <img src={p.image} alt="" className="-mx-3 -mt-3 mb-2 h-20 w-[calc(100%+1.5rem)] object-cover" />}
-                <span className="line-clamp-2 text-[15px] leading-snug font-semibold">{dn(p)}</span>
-                <span className="flex-1" />
-                <span className="mt-2 flex items-center justify-between">
-                  <span className={`text-sm font-semibold tabular-nums ${discounted ? 'text-amber-700' : 'text-rust-700'}`}>
-                    {moneyShort(discounted ? Math.round((p.price * (100 - settings.happyHour.percent)) / 100) : p.price)}
+                {productView === 'grid' ? <>
+                  <span className={`relative flex aspect-[4/3] w-full shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-gradient-to-br ${art.tint}`}>
+                    {image ? (
+                      <img src={image} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                    ) : (
+                      <>
+                        <span className="absolute -end-6 -top-8 h-28 w-28 rounded-full bg-white/40 blur-xl" />
+                        <span className="drop-shadow-md transition-transform duration-300 group-hover:scale-110" style={{ fontSize: 60 }}>{emoji}</span>
+                      </>
+                    )}
+                    {p.optionGroupIds.length > 0 && <span className="absolute start-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-semibold text-[#5a261d] shadow-sm">{tr('Au choix')}</span>}
+                    {!p.available && <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-sm font-bold text-white">{tr('Épuisé')}</span>}
                   </span>
-                  {p.optionGroupIds.length > 0 && <span className="text-[11px] text-ink-soft">{tr("options")}</span>}
-                </span>
-                {!p.available && <span className="absolute top-2 end-2 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-semibold text-white">{tr("Épuisé")}</span>}
+                  <span className="line-clamp-2 min-h-[2.5rem] px-1.5 pt-2.5 text-[15px] leading-tight font-semibold text-ink">{dn(p)}</span>
+                  <span className="flex w-full items-center justify-between gap-2 px-1.5 pt-1.5 pb-1">
+                    <span className={`text-[17px] font-bold tabular-nums ${discounted ? 'text-amber-700' : 'text-rust-700'}`}>{price}</span>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rust-600 text-white shadow-md shadow-rust-900/20 transition group-hover:scale-110"><Plus size={19} strokeWidth={2.5} /></span>
+                  </span>
+                </> : <>
+                  <span className={`flex h-[68px] w-[88px] shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br ${art.tint}`}>{image ? <img src={image} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span style={{ fontSize: 36 }}>{emoji}</span>}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-ink">{dn(p)}</span>{p.description && <span className="mt-1 block truncate text-xs text-ink-soft">{p.description}</span>}{p.optionGroupIds.length > 0 && <span className="mt-1 inline-flex rounded-full bg-cream-100 px-2 py-0.5 text-[10px] font-semibold text-rust-700">{tr('Au choix')}</span>}</span>
+                  <span className={`shrink-0 text-base font-bold tabular-nums ${discounted ? 'text-amber-700' : 'text-rust-700'}`}>{price}</span>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rust-600 text-white"><Plus size={18} /></span>
+                </>}
               </button>
             );
           })}
           {visibleProducts.length === 0 && <p className="col-span-full py-10 text-center text-ink-soft">{tr("Aucun article.")}</p>}
         </div>
-      </div>
+      </section>
 
       {/* Ticket */}
-      <div className="flex w-[400px] shrink-0 flex-col border-s border-cream-200 bg-surface">
+      <div className="flex w-[400px] shrink-0 flex-col border-s border-cream-200 bg-surface xl:w-[430px]">
         <div className="flex items-center gap-2 border-b border-cream-200 p-3">
           <IconButton onClick={back} aria-label={tr("Retour")}>
             <ArrowLeft size={22} className="rtl:rotate-180" />
           </IconButton>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-lg font-semibold">{label}</div>
+            <div className="flex items-center gap-2 truncate text-lg font-bold"><ShoppingCart size={19} className="shrink-0 text-rust-700" />{label}</div>
             <div className="truncate text-xs text-ink-soft">
               #{order.number} · {table ? `${ZONE_LABEL[table.zone]} · ` : ''}
               {userName(users, order.waiterId)} · {time(order.createdAt)}
@@ -234,7 +295,7 @@ export default function OrderPage() {
         {order.billRequested && editable && <div className="bg-sky-50 px-4 py-2 text-sm font-medium text-sky-800">{tr("Addition demandée")}</div>}
 
         <div className="flex-1 overflow-y-auto">
-          {order.lines.length === 0 && <p className="px-6 py-12 text-center text-sm text-ink-soft">{tr("Touchez un article pour l’ajouter à la commande.")}</p>}
+          {order.lines.length === 0 && <div className="flex h-full min-h-64 flex-col items-center justify-center px-8 text-center"><div className="mb-5 flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-cream-50 to-cream-200 text-rust-300"><ShoppingCart size={46} strokeWidth={1.4} /></div><p className="font-semibold text-ink">{tr('Aucun article ajouté')}</p><p className="mt-2 max-w-52 text-sm leading-relaxed text-ink-soft">{tr("Sélectionnez des produits pour commencer")}</p></div>}
           {toPay.map((l) => (
             <LineRow key={l.id} line={l} onClick={() => editable && setLineModal(l.id)} />
           ))}
@@ -349,7 +410,7 @@ export default function OrderPage() {
               icon={<Printer size={20} />}
               disabled={sent.length === 0}
               onClick={() => {
-                printPrep(order.id, sent.filter((l) => l.status !== 'annulee' && l.status !== 'servie'), true);
+                void reprintPrep(order.id, sent.filter((l) => l.status !== 'servie')).then((r) => r === 'printer' && toast(tr("Bon renvoyé à l’imprimante du poste")));
                 setMenu(null);
               }}
             >

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import WebSocket from 'ws';
 import { decryptBackup, isEncryptedBackup } from '../src/lib/backup-crypto';
+import { encodeText, wrap } from '../server/ticket-doc';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -89,12 +90,14 @@ async function tablet(port: number, deviceId = `test-${Math.random().toString(36
   return {
     authRequired: false as const,
     snapshot,
-    async action(name: string, args: unknown[], userId = 'u-admin') {
+    async action(name: string, args: unknown[], userId = 'u-admin', ids: string[] = []) {
       clientSeq++;
       const mine = clientSeq;
-      ws.send(JSON.stringify({ type: 'action', clientSeq: mine, name, args, ctx: { now: Date.now(), ids: [], userId, terminal: 'T1' } }));
+      ws.send(JSON.stringify({ type: 'action', clientSeq: mine, name, args, ctx: { now: Date.now(), ids, userId, terminal: 'T1' } }));
       return next((m) => m.type === 'applied' && m.deviceId === deviceId && m.clientSeq === mine);
     },
+    /** Prochain message reçu qui vérifie la condition (ex. une notification du serveur) */
+    next,
     close: () => ws.close(),
   };
 }
@@ -244,6 +247,94 @@ describe('sauvegarde externe', () => {
     assert.equal(refused.status, 400);
     assert.match((await refused.json()).error, /Dossier inutilisable/);
     assert.match(await (await fetch(`${server.base}/metrics`)).text(), /da_coffee_backup_failing 0/);
+    t.close();
+    await kill(server.child);
+  });
+});
+
+/** Fausse imprimante thermique réseau (port 9100) : garde chaque bon reçu */
+async function fakePrinter() {
+  const tickets: Buffer[] = [];
+  const waiters: (() => void)[] = [];
+  const server = net.createServer((socket) => {
+    const parts: Buffer[] = [];
+    socket.on('data', (b) => parts.push(b));
+    socket.on('end', () => {
+      tickets.push(Buffer.concat(parts));
+      waiters.splice(0).forEach((w) => w());
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    port: (server.address() as net.AddressInfo).port,
+    tickets,
+    /** Attend le n-ième bon */
+    async waitFor(n: number) {
+      const limit = Date.now() + 10_000;
+      while (tickets.length < n) {
+        if (Date.now() > limit) throw new Error(`bon non reçu (${tickets.length}/${n})`);
+        await new Promise<void>((r) => {
+          waiters.push(r);
+          setTimeout(r, 200);
+        });
+      }
+      return tickets[n - 1].toString('latin1');
+    },
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+describe('impression des bons de préparation', () => {
+  it('envoi en préparation → bon imprimé au bon poste, sans aucune confirmation', async () => {
+    const server = await startServer(tmp());
+    const printer = await fakePrinter();
+    const t = await connected(server.port);
+    const data = t.snapshot.data as { users: { id: string; pinHash: string }[]; products: { id: string; name: string; station: string; available: boolean }[] };
+    const proof = { userId: 'u-admin', pinHash: data.users.find((u) => u.id === 'u-admin')!.pinHash };
+    const post = (route: string, body: object) =>
+      fetch(`${server.base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...proof, ...body }) });
+
+    // Bar : imprimante réseau ; cuisine : aucune (le bon reste à l'écran du poste)
+    const target = { kind: 'network', host: '127.0.0.1', port: printer.port, encoding: 'pc850' };
+    const saved = await post('/api/print/config', { stations: { bar: target, cuisine: { kind: 'none' }, chicha: { kind: 'none' } } });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).config.stations.bar.kind, 'network');
+    // Réservé à l'administrateur
+    assert.equal((await post('/api/print/config', { userId: 'u-admin', pinHash: 'faux', stations: {} })).status, 400);
+
+    // Bon de test
+    assert.equal((await post('/api/print/test', { station: 'bar' })).status, 200);
+    assert.match(await printer.waitFor(1), /Bon de test DA Coffee/);
+
+    // Commande : une boisson (bar) et un plat (cuisine), puis envoi
+    const drink = data.products.find((p) => p.station === 'bar' && p.available)!;
+    const dish = data.products.find((p) => p.station === 'cuisine' && p.available)!;
+    await t.action('createOrder', [{ type: 'emporter', customerName: 'Test' }], 'u-admin', ['o-print']);
+    await t.action('addLine', ['o-print', drink, [], 2, 'sans sucre'], 'u-admin', ['l-drink']);
+    await t.action('addLine', ['o-print', dish, [], 1, ''], 'u-admin', ['l-dish']);
+    const sent = await t.action('sendOrder', ['o-print']);
+    assert.equal(sent.error, undefined);
+
+    const ticket = await printer.waitFor(2);
+    assert.ok(ticket.startsWith('@'), 'commande ESC/POS de réinitialisation');
+    assert.match(ticket, /BAR/);
+    const printed = (text: string) => Buffer.from(encodeText(wrap(text, 24)[0], 'pc850')).toString('latin1');
+    assert.ok(ticket.includes(printed(`2 x ${drink.name}`)), 'article du bar');
+    assert.match(ticket, /sans sucre/);
+    assert.ok(!ticket.includes(printed(`1 x ${dish.name}`)), 'le plat de cuisine ne sort pas au bar');
+    assert.ok(ticket.endsWith('VB '), 'coupe du papier');
+
+    // Réimpression depuis un écran : le bar réimprime, la cuisine est signalée sans imprimante
+    const again = await (await post('/api/print/prep', { orderId: 'o-print', lineIds: ['l-drink', 'l-dish'], reprint: true })).json();
+    assert.deepEqual(again, { unconfigured: ['cuisine'], failed: 0 });
+    assert.match(await printer.waitFor(3), /RIMPRESSION/, 'accent PC850');
+
+    // Imprimante éteinte : la caisse n'est pas bloquée, l'erreur est signalée à toutes les tablettes
+    await printer.close();
+    const down = await (await post('/api/print/prep', { orderId: 'o-print', lineIds: ['l-drink'] })).json();
+    assert.equal(down.failed, 1);
+    const alert = await t.next((m) => m.type === 'notice' && m.kind === 'error');
+    assert.equal(alert.key, 'Impression impossible au poste {0} : {1}');
     t.close();
     await kill(server.child);
   });

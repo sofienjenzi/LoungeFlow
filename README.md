@@ -12,6 +12,7 @@ Le catalogue est pré-rempli à partir du menu DA (≈ 130 articles, prix en DT,
 
 **Service simplifié** :
 - une table libre s’ouvre directement, sans demander le nombre de personnes ;
+- **envoi en préparation sans confirmation** : « Envoyer en préparation » imprime aussitôt le bon de chaque poste (bar, cuisine, chicha selon la catégorie des articles) sur son imprimante, sans fenêtre d’impression (voir « Imprimantes des postes ») ;
 - au bar, en cuisine et à la chicha, une commande n’a que deux états : **envoyée** puis **prête** (un seul bouton « Prêt »). Le serveur est prévenu, et un bouton permet de rappeler une commande marquée prête par erreur ;
 - **paiement individuel** : sur la commande, « Payer une personne » permet de sélectionner ce qu’une personne a consommé et de l’encaisser seul. Ces articles sortent de l’addition de la table, et l’addition imprimée ne montre plus que le reste à payer.
 
@@ -255,20 +256,29 @@ Pour arrêter les services sans supprimer les données : `docker compose down`. 
 | 1. Rôles & accès | Connexion | Choix de l’employé + PIN, droits par rôle, verrouillage auto, validation gérant par PIN pour annulations, remises, offerts, remboursements |
 | 2. Commandes | Salle, Commande, Postes | Plan de salle (libre / occupée / addition / réservée), salle 1–40, terrasse 41–60, 2 salons VIP, à emporter, options & suppléments, notes rapides, envoi automatique bar / cuisine / chicha, statuts simplifiés (envoyé → prêt), notification au serveur, transfert, fusion, réservations |
 | 3. Facturation | Encaissement, Caisse | Tickets numérotés, TVA, remises par table ou par article, service, espèces / carte / mobile money / mixte, paiement individuel (retiré de l’addition) ou parts égales, rendu monnaie, pourboires, une caisse par personne (X), validation par le gérant, clôture de journée (Z), rapports X / Z par email, remboursements motivés |
-| 4. Impression | Partout | Ticket client, addition, bons de préparation séparés par poste, rapport Z, duplicata, format 58 / 80 mm |
+| 4. Impression | Partout | Bons de préparation imprimés automatiquement sur l’imprimante de chaque poste (réseau ESC/POS ou imprimante du PC, sans fenêtre), ticket client, addition, rapport Z, duplicata, format 58 / 80 mm |
 | 5. Catalogue | Catalogue | Catégories, fiche produit (prix, photo, poste, disponibilité), options, fiche recette, coût matière et marge, happy hour |
 | 6. Stock | Stock | Décrément automatique à chaque envoi, alertes, entrées (BL, fournisseur, coût moyen), sorties (perte, casse, conso, offert), inventaire avec écarts, consommables chicha |
 | 7. Personnel | Personnel | Pointage PIN (arrivée, pause, départ), shifts matin / soir / nuit, planning hebdo, retards, absences, heures sup., congés, rapport et export paie |
-| 8. Traçabilité | Historique | Journal de toutes les actions, historique commandes / factures filtrable, aucune vente supprimée (annulation avec motif) |
+| 8. Traçabilité | Historique | Périodes rapides (aujourd’hui, hier, 7 / 30 jours, ce mois), indicateurs (chiffre d’affaires, annulations, remises et offerts), commandes et factures filtrables, fiche commande avec chronologie complète (ouverture, envois, prêt, annulations, remises, encaissements), journal d’activité par catégorie, exports Excel ; aucune vente supprimée (annulation avec motif) |
 | 9. Rapports | Tableau de bord | L’essentiel d’abord (ventes et évolution, tickets, produit star, points à surveiller), puis un onglet à la fois : Résumé (ventes par heure ou par jour, paiements, meilleures ventes), Produits (plus / moins vendus, catégories, familles), Équipe (ventes par serveur, présence, masse salariale), Finances (marges, coût matière, TVA) ; export Excel (CSV) et PDF (impression) |
+
+## Imprimantes des postes (bons de préparation)
+
+Dès qu’une commande est envoyée, **le serveur** imprime le bon de chaque poste concerné : aucune fenêtre, aucune confirmation, quelle que soit la tablette qui envoie (y compris une tablette revenue du hors-ligne). Réglage : **Réglages › Imprimantes des postes** (admin), une imprimante par poste :
+- **Imprimante réseau** (recommandé) : imprimante thermique Ethernet / Wi-Fi compatible ESC/POS, port 9100. Saisissez son adresse IP (imprimée sur sa page de configuration : appui long sur FEED au démarrage). Fonctionne avec l’application Windows comme avec Docker. Accents « Standard » (page de code PC850) ou « Sans accents » pour les modèles qui ne la connaissent pas ;
+- **Imprimante de ce PC** (application Windows) : n’importe quelle imprimante installée sur le PC serveur (USB…), impression silencieuse ;
+- **Aucune** : le bon reste seulement affiché sur l’écran du poste.
+
+Le bouton **Bon de test** vérifie chaque poste. La largeur du papier (58 / 80 mm) est celle de Réglages › Impression. Si une imprimante est éteinte ou débranchée, la commande part quand même et toutes les tablettes affichent « Impression impossible au poste … » ; le bon reste à l’écran du poste et l’icône imprimante de l’écran du poste (ou « Réimprimer prépa » sur la commande) le renvoie. Les bons sont imprimés l’un après l’autre par imprimante, jamais mélangés.
 
 ## Installation sur la tablette
 
 1. `npm run build`, puis servir le dossier `dist/` (PC du comptoir, mini-serveur, ou hébergement web).
 2. Sur la tablette, ouvrir l’adresse dans Chrome puis **Ajouter à l’écran d’accueil** : l’application s’ouvre en plein écran.
-3. **Impression sans boîte de dialogue** (PC / borne Windows) : lancer Chrome en mode kiosque
+3. Les bons de préparation sont imprimés par le serveur (voir « Imprimantes des postes »). Pour imprimer aussi les **tickets clients** sans boîte de dialogue depuis un PC / une borne Windows sans l’application de bureau : lancer Chrome en mode kiosque
    `chrome.exe --kiosk --kiosk-printing http://adresse-de-l-app`
-   L’imprimante thermique (USB, réseau ou Bluetooth) doit être l’imprimante par défaut du système.
+   L’imprimante du ticket client doit être l’imprimante par défaut du système.
 
 ## Données
 
@@ -305,9 +315,11 @@ server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, jou
                storage-pg.ts (PostgreSQL : journal des actions + état complet périodique, reprise)
                devices.ts (association des tablettes : codes, clés, retrait)
                external-backup.ts (sauvegarde externe : dossier, rotation, vérification, chiffrement)
+               printing.ts + ticket-doc.ts (bons des postes : ESC/POS réseau ou imprimante du PC, file par imprimante)
                demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
 desktop/       main.cjs (application Windows Electron), bundle.mjs (serveur en un fichier), resources/ (icône)
-tests/         core.test.ts (règles métier), server.test.ts (serveur réel, arrêt brutal, reprise PostgreSQL)
+tests/         core.test.ts (règles métier), printing.test.ts (bons ESC/POS), server.test.ts (serveur réel, impression
+               sur une fausse imprimante réseau, arrêt brutal, reprise PostgreSQL)
 ml/            loungeflow_ml/ (Python) : data.py (lecture), sales.py, demand.py, stock.py, anomalies.py,
                train.py (comparaison, rapport, MLflow), api.py (FastAPI) ; Dockerfile, requirements.txt
 src/
@@ -328,6 +340,6 @@ React 19 · Vite · TypeScript · Tailwind CSS 4 · Zustand · lucide-react.
 - Chiffrement des échanges sur le Wi-Fi (HTTPS avec certificat local), PIN à 6 chiffres pour les responsables.
 - Suivi à distance pour le propriétaire (serveur hébergé en ligne ou tunnel sécurisé).
 - Mode hors ligne complet (service worker) pour recharger l’application sans réseau.
-- Impression ESC/POS directe (sans passer par le navigateur), tiroir-caisse.
-- Fidélité clients, PIN chiffrés.
+- Ticket client imprimé par le serveur (comme les bons), ouverture du tiroir-caisse.
+- Fidélité clients.
 - Archivage des journées anciennes : le serveur garderait tout l’historique (prévisions, rapports) mais n’enverrait aux tablettes que les dernières semaines. Après quelques mois d’activité (≈ 30 Mo), l’enregistrement local après chaque action devient sensible sur une tablette modeste.

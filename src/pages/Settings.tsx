@@ -13,6 +13,7 @@ import { uid } from '../lib/id';
 import { DeviceSection } from '../components/DeviceSection';
 import { MailSection } from '../components/MailSection';
 import { ExternalBackupSection } from '../components/ExternalBackupSection';
+import { StationPrintersSection } from '../components/StationPrintersSection';
 import { decryptBackup, isEncryptedBackup } from '../lib/backup-crypto';
 import { detailTitle } from '../components/ReportDetails';
 import { DEFAULT_REPORT_DETAILS, REPORT_DETAIL_KEYS } from '../lib/reports';
@@ -145,7 +146,6 @@ export default function SettingsPage() {
             <Field label={tr("Largeur du papier")}>
               <Segmented value={String(s.paperWidth) as '58' | '80'} onChange={(v) => set('paperWidth', Number(v) as 58 | 80)} options={[{ value: '80', label: tr("80 mm") }, { value: '58', label: tr("58 mm") }]} />
             </Field>
-            <Toggle checked={s.autoPrintPrep} onChange={(v) => set('autoPrintPrep', v)} label={tr("Imprimer automatiquement les bons bar / cuisine / chicha à l’envoi")} />
             <Toggle checked={s.autoPrintReceipt} onChange={(v) => set('autoPrintReceipt', v)} label={tr("Imprimer automatiquement le ticket client après paiement")} />
             <Button
               icon={<Printer size={18} />}
@@ -160,6 +160,8 @@ export default function SettingsPage() {
             </Button>
           </div>
         </Section>
+
+        <StationPrintersSection />
 
         <Section title={tr("Contenu des rapports X et Z")} desc={tr("Détails des ventes proposés par défaut à chaque clôture (modifiables au moment de clôturer), imprimés sur le rapport et envoyés par email.")}>
           <div className="space-y-3">

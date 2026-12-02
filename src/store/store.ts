@@ -71,7 +71,9 @@ if (typeof window !== 'undefined') {
 export const useApp = create<AppState>()(
   persist(recordingCreator, {
     name: STORE_KEY,
-    version: 3, // 3 : migration des codes PIN (v4 des données) sur les tablettes restées hors connexion
+    // Chaque nouvelle version des données (SCHEMA_VERSION) relance migrateData sur les tablettes :
+    // 3 : codes PIN chiffrés (v4) ; 4 : choix de soda (v5) et photos de la carte (v6)
+    version: 4,
     storage,
     partialize: (s) => pickData(s),
     migrate: (persisted) => migrateData(persisted as Data),

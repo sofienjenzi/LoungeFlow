@@ -19,12 +19,13 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createAppState, migrateData, pickData, STORE_KEY, SYNCED_ACTIONS, type AppState, type SyncedAction } from '../src/store/core';
 import { runInCtx, type ActionCtx } from '../src/store/ctx';
-import type { CashSession, ZReport } from '../src/types';
+import type { CashSession, OrderLine, Station, ZReport } from '../src/types';
 import { createMailer } from './mail';
 import { xReportMail, zReportMail } from './reportEmail';
 import { openPgStorage, type PgStorage } from './storage-pg';
 import { createDeviceRegistry } from './devices';
 import { checkFolder, createExternalBackup } from './external-backup';
+import { createPrinting, STATIONS } from './printing';
 import { sameHash } from '../src/lib/pin';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
@@ -89,6 +90,20 @@ const externalBackup = createExternalBackup(DATA_DIR, {
   envDir: process.env.EXTERNAL_BACKUP_DIR,
 });
 let backupAlerted = false;
+
+/** Bons de préparation imprimés par le serveur sur l'imprimante de chaque poste */
+const printing = createPrinting(DATA_DIR, (station, message) => {
+  const label = { bar: 'Bar', cuisine: 'Cuisine', chicha: 'Chicha' }[station];
+  console.error(`Impression impossible (${label}) :`, message);
+  notice('error', 'Impression impossible au poste {0} : {1}', [label, message]);
+});
+
+function printSent(orderId: string, lines: OrderLine[], reprint = false) {
+  const st = store.getState();
+  const order = st.orders.find((o) => o.id === orderId);
+  if (!order || !lines.length) return Promise.resolve({ unconfigured: [] as Station[], failed: 0 });
+  return printing.printPrep(st, order, lines, reprint);
+}
 
 /** Lance la sauvegarde externe ; en cas d'échec, les tablettes sont prévenues (une fois par série d'échecs) */
 function runExternalBackup(reason: string) {
@@ -284,6 +299,7 @@ function commit(deviceId: string, clientSeq: number, name: SyncedAction, args: u
   pgStore?.appendAction(seq, line);
   for (const other of clients) if (other.ready) send(other, line);
   // Clôture de journée : état complet tout de suite dans PostgreSQL (le service de prévisions le lit)
+  if (name === 'sendOrder' && !error && result) void printSent(String(args[0]), (result as { lines: OrderLine[] }).lines);
   if (name === 'closeDay' && !error) {
     writeSnapshot(true);
     void runExternalBackup('Clôture de journée (Z)');
@@ -507,6 +523,47 @@ async function handleDevicesApi(req: http.IncomingMessage, res: http.ServerRespo
   }
 }
 
+// ---------------------------------------------------------------------------- Imprimantes des postes
+async function handlePrintApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+  const reply = (status: number, body: unknown) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  try {
+    if (!authorized(req)) return reply(401, { error: 'Appareil non associé', auth: true });
+    if (route === '/api/print/status' && req.method === 'GET') {
+      return reply(200, { ...printing.status(), printers: await printing.listSystemPrinters().catch(() => []) });
+    }
+    if (req.method !== 'POST') return reply(405, { error: 'Méthode non autorisée' });
+    const body = await readJson(req);
+    // Réimpression depuis l'écran d'un poste ou la commande (tout appareil associé)
+    if (route === '/api/print/prep') {
+      const order = store.getState().orders.find((o) => o.id === body.orderId);
+      if (!order) return reply(404, { error: 'Commande introuvable' });
+      const ids = new Set(Array.isArray(body.lineIds) ? body.lineIds.map(String) : []);
+      const r = await printSent(order.id, order.lines.filter((l) => ids.has(l.id)), body.reprint !== false);
+      return reply(200, r);
+    }
+    const ip = clientIp(req);
+    if (route === '/api/print/test') {
+      checkRole(ip, body.userId, body.pinHash, ['admin', 'gerant'], 'Réservé au gérant ou à l’administrateur');
+      const station = String(body.station) as Station;
+      if (!STATIONS.includes(station)) return reply(400, { error: 'Poste inconnu' });
+      await printing.test(station, store.getState().settings.paperWidth === 58 ? 58 : 80);
+      return reply(200, { ok: true });
+    }
+    if (route === '/api/print/config') {
+      checkAdmin(ip, body.userId, body.pinHash);
+      const config = printing.configure({ stations: body.stations as never });
+      serverAction('log', ['Imprimantes des postes modifiées', STATIONS.map((s) => `${s} : ${config.stations[s].kind}`).join(', ')]);
+      return reply(200, { ...printing.status() });
+    }
+    return reply(404, { error: 'Inconnu' });
+  } catch (e) {
+    return reply(400, { error: (e as Error).message });
+  }
+}
+
 // ---------------------------------------------------------------------------- Sauvegarde externe (réglages : admin)
 /** Dossiers synchronisés présents sur ce PC (OneDrive, Google Drive) : proposés dans les réglages */
 function backupSuggestions() {
@@ -668,6 +725,10 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     }
   }
   const route = req.url?.split('?')[0] ?? '';
+  if (route.startsWith('/api/print/')) {
+    void handlePrintApi(req, res, route);
+    return;
+  }
   if (route.startsWith('/api/backup/')) {
     void handleBackupApi(req, res, route);
     return;

@@ -406,7 +406,6 @@ export interface Settings {
   currency: string;
   happyHour: { enabled: boolean; start: string; end: string; percent: number; categoryIds: string[] };
   paperWidth: 58 | 80;
-  autoPrintPrep: boolean;
   autoPrintReceipt: boolean;
   /** Détails proposés par défaut dans les rapports X / Z */
   reportDetails?: ReportDetails;

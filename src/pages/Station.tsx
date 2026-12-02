@@ -3,7 +3,8 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { CheckCheck, ChefHat, Clock, Coffee, Flame, Package, Printer, RotateCcw, StickyNote, TriangleExclamationPoint } from 'lucide-react';
 import { useApp, useCurrentUser } from '../store/store';
 import { Badge, Button, Empty } from '../components/ui';
-import { printPrep } from '../components/printing';
+import { reprintPrep } from '../components/printing';
+import { toast } from '../store/ui';
 import { duration, time } from '../lib/format';
 import { can, homeFor, STATION_LABEL, type Perm } from '../lib/permissions';
 import { orderLabel, userName } from '../lib/labels';
@@ -140,7 +141,7 @@ export default function StationPage() {
                   ))}
                 </div>
                 <div className="flex gap-2 border-t border-cream-100 p-3">
-                  <Button size="lg" icon={<Printer size={18} />} onClick={() => printPrep(t.order.id, t.lines, true)} aria-label={tr("Imprimer le bon")} />
+                  <Button size="lg" icon={<Printer size={18} />} onClick={() => void reprintPrep(t.order.id, t.lines).then((r) => r === 'printer' && toast(tr("Bon renvoyé à l’imprimante du poste")))} aria-label={tr("Imprimer le bon")} />
                   <Button size="lg" className="flex-1" variant="success" icon={<CheckCheck size={20} />} onClick={() => done(t)}>
                     {tr("Prêt")}
                   </Button>

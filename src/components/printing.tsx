@@ -5,6 +5,7 @@ import { orderLabel, userName } from '../lib/labels';
 import { orderPaid, orderTotals } from '../lib/totals';
 import { cashSummary, daySummary, DEFAULT_REPORT_DETAILS, salesDetails } from '../lib/reports';
 import { BillTicket, PrepTicket, ReceiptTicket, XTicket, ZDayTicket } from './tickets';
+import { apiFetch, useSync } from '../sync/client';
 
 const S = () => useApp.getState();
 
@@ -53,6 +54,31 @@ export function printPrep(orderId: string, lines: OrderLine[], reprint = false) 
       <PrepTicket key={x.st} station={x.st} order={order} label={orderLabel(order, s.tables)} lines={x.ls} waiter={userName(s.users, order.waiterId)} reprint={reprint} />
     ));
   printElements(els, s.settings.paperWidth);
+}
+
+/**
+ * Réimpression d'un bon de préparation : sur l'imprimante du poste (le serveur imprime, sans fenêtre).
+ * Seuls les postes sans imprimante configurée (ou un appareil hors ligne) passent par l'impression de cet appareil.
+ */
+export async function reprintPrep(orderId: string, lines: OrderLine[]): Promise<'printer' | 'device' | 'none'> {
+  const live = lines.filter((l) => l.status !== 'annulee');
+  if (live.length === 0) return 'none';
+  if (useSync.getState().status === 'online') {
+    try {
+      const res = await apiFetch('/api/print/prep', { method: 'POST', body: JSON.stringify({ orderId, lineIds: live.map((l) => l.id), reprint: true }) });
+      if (res.ok) {
+        const { unconfigured } = (await res.json()) as { unconfigured: Station[] };
+        const rest = live.filter((l) => unconfigured.includes(l.station));
+        if (rest.length === 0) return 'printer';
+        printPrep(orderId, rest, true);
+        return 'device';
+      }
+    } catch {
+      /* serveur injoignable : impression depuis cet appareil */
+    }
+  }
+  printPrep(orderId, live, true);
+  return 'device';
 }
 
 /** Rapport X : caisse d'une personne (en cours ou clôturée) */

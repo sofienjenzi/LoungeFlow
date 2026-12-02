@@ -130,7 +130,6 @@ export const DEFAULT_SETTINGS: Settings = {
   currency: 'DT',
   happyHour: { enabled: false, start: '15:00', end: '18:00', percent: 20, categoryIds: ['cat-milkshake', 'cat-frappuccino'] },
   paperWidth: 80,
-  autoPrintPrep: false,
   autoPrintReceipt: false,
   autoLockMinutes: 5,
   lateGraceMinutes: 10,
@@ -142,8 +141,8 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** Version du format des données (voir migrateData dans store/core.ts) */
-/** v4 : codes PIN remplacés par leur empreinte */
-export const SCHEMA_VERSION = 4;
+/** v5 : choix de boissons gazeuses par marque */
+export const SCHEMA_VERSION = 6;
 
 export function seedData(at = Date.now()) {
   return {

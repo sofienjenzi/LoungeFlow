@@ -23,6 +23,22 @@ const RAW_OPTION_GROUPS: OptionGroup[] = [
     choices: [c('croissant', 'Croissant'), c('cake', 'Cake')],
   },
   {
+    id: 'og-soft-drinks',
+    name: 'Soda au choix',
+    required: true,
+    multiple: false,
+    choices: [
+      c('coca', 'Coca'),
+      c('coca-zero', 'Coca Zero'),
+      c('fanta', 'Fanta'),
+      c('apla', 'Apla'),
+      c('orangina', 'Orangina'),
+      c('boga-cidre', 'Boga Cidre'),
+      c('boga-lim', 'Boga Lim'),
+      c('sprite', 'Sprite'),
+    ],
+  },
+  {
     id: 'og-supp',
     name: 'Suppléments',
     required: false,
@@ -257,7 +273,7 @@ const CATS: CatSeed[] = [
   {
     id: 'cat-boissons', name: 'Boissons & eaux', family: 'boissons-froides', station: 'bar',
     products: [
-      ['bo-soda', 'Soda', 5.0, undefined, r(['soda', 1])],
+      ['bo-soda', 'Soda au choix', 5.0, undefined, r(['soda', 1]), ['og-soft-drinks']],
       ['bo-schweppes', 'Schweppes', 6.0, undefined, r(['schweppes', 1])],
       ['bo-redbull', 'Red Bull / Shark', 11.0, undefined, r(['redbull', 1])],
       ['bo-eau1', 'Eau 1 L', 4.0, undefined, r(['eau1', 1])],
@@ -365,6 +381,27 @@ const CATS: CatSeed[] = [
   },
 ];
 
+const CATEGORY_PHOTOS: Record<string, string> = {
+  'cat-petit-dej': '/products/croissant.webp',
+  'cat-cafe': '/products/espresso.webp',
+  'cat-gourmand': '/products/latte-macchiato.webp',
+  'cat-the': '/products/tea-mint.webp',
+  'cat-milkshake': '/products/milkshake-oreo.webp',
+};
+
+const PRODUCT_PHOTOS: Record<string, string> = {
+  'cafe-express': '/products/espresso.webp',
+  'cafe-cappuccino': '/products/cappuccino.webp',
+  'cafe-macchiato': '/products/latte-macchiato.webp',
+  'cafe-creme': '/products/cappuccino.webp',
+  'the-vert': '/products/tea-mint.webp',
+  'ms-oreo': '/products/milkshake-oreo.webp',
+  'ms-nutella': '/products/milkshake-nutella.webp',
+  'jus-orange': '/products/orange-juice.webp',
+  'smo-rosa': '/products/strawberry-smoothie.webp',
+  'pdj-classic': '/products/croissant.webp',
+};
+
 export const CATEGORIES: Category[] = CATS.map((cat, i) =>
   nameCategory({
     id: cat.id,
@@ -372,6 +409,7 @@ export const CATEGORIES: Category[] = CATS.map((cat, i) =>
     family: cat.family,
     station: cat.station,
     order: i,
+    image: CATEGORY_PHOTOS[cat.id],
   }),
 );
 
@@ -385,6 +423,7 @@ export const PRODUCTS: Product[] = CATS.flatMap((cat) =>
       price: toMillimes(priceDT),
       station: cat.station,
       available: true,
+      image: PRODUCT_PHOTOS[id],
       optionGroupIds: [...(extra ?? []), ...(cat.options ?? [])].filter((v, i, a) => a.indexOf(v) === i),
       recipe: recipe ?? [],
     }),

@@ -91,7 +91,7 @@ function Products({ editable }: { editable: boolean }) {
           {list.map((p) => {
             const category = categories.find((c) => c.id === p.categoryId);
             return <button key={p.id} onClick={() => editable && setEdit(p)} className="group overflow-hidden rounded-2xl border border-cream-200 bg-surface text-start shadow-sm transition hover:-translate-y-1 hover:border-rust-300 hover:shadow-lg">
-              <div className="relative h-36 overflow-hidden bg-gradient-to-br from-cream-200 via-cream-100 to-rust-100">
+              <div className={`relative h-40 overflow-hidden bg-gradient-to-br ${FAMILY_ART_BG[category?.family ?? 'snacks']}`}>
                 {p.image || category?.image ? <img src={p.image || category?.image} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <div className="flex h-full items-center justify-center text-rust-700"><FamilyArt family={category?.family ?? 'snacks'} size={54} /></div>}
                 <span className={`absolute end-3 top-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur ${p.available ? 'bg-surface/90 text-emerald-700' : 'bg-surface/90 text-ink-soft'}`}>{p.available ? tr('Disponible') : tr('Indisponible')}</span>
               </div>
@@ -173,6 +173,17 @@ function FamilyArt({ family, size = 28 }: { family: Category['family']; size?: n
               : family === 'chicha' ? Flame : Sandwich;
   return <Icon size={size} strokeWidth={1.5} />;
 }
+
+const FAMILY_ART_BG: Record<Family, string> = {
+  'petit-dejeuner': 'from-amber-200 via-orange-100 to-yellow-50',
+  'boissons-chaudes': 'from-orange-200 via-amber-100 to-stone-50',
+  'boissons-froides': 'from-sky-200 via-cyan-100 to-blue-50',
+  cocktails: 'from-fuchsia-200 via-rose-100 to-orange-50',
+  plats: 'from-emerald-200 via-lime-100 to-yellow-50',
+  snacks: 'from-orange-200 via-rose-100 to-amber-50',
+  desserts: 'from-pink-200 via-rose-100 to-violet-50',
+  chicha: 'from-violet-200 via-purple-100 to-fuchsia-50',
+};
 
 async function resizeImage(file: File, size = 320): Promise<string> {
   const url = URL.createObjectURL(file);
@@ -391,7 +402,7 @@ function Categories({ editable }: { editable: boolean }) {
         {categories.slice().sort((a, b) => a.order - b.order).map((c) => (
           <Card key={c.id} className="group overflow-hidden !p-0">
             <button onClick={() => editable && setEdit(c)} className="w-full text-start">
-              <div className="relative flex h-32 items-center justify-center overflow-hidden bg-gradient-to-br from-cream-200 via-cream-100 to-rust-100">
+              <div className={`relative flex h-36 items-center justify-center overflow-hidden bg-gradient-to-br ${FAMILY_ART_BG[c.family]}`}>
                 {c.image ? <img src={c.image} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <div className="text-rust-700"><FamilyArt family={c.family} size={48} /></div>}
                 <span className="absolute start-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-xs font-semibold text-ink-soft">{String(c.order + 1).padStart(2, '0')}</span>
                 {editable && <span className="absolute end-3 top-3 rounded-full bg-surface/90 p-2 text-ink-soft"><Pencil size={15} /></span>}

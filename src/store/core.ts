@@ -10,6 +10,7 @@ import type {
   Settings, ShiftId, StockItem, StockMovement, StockMovementType, Supplier, Table, Tender, User, LineStatus,
 } from '../types';
 import { LEGACY_TABLE_MAP, SCHEMA_VERSION, SEED_TABLES, seedData } from '../data/seed';
+import { CATEGORIES, OPTION_GROUPS, PRODUCTS } from '../data/menu';
 import { hashPin, verifyPin } from '../lib/pin';
 import { nameCategory, nameOptionGroup, nameProduct } from '../data/names';
 import { ctxTerminal, ctxUser, nextId, now } from './ctx';
@@ -168,8 +169,35 @@ export function migrateData<D extends Partial<Data>>(d: D): D {
   if (from < 2) migrateV2(out);
   if (from < 3) migrateV3(out);
   if (from < 4) migrateV4(out);
+  if (from < 5) migrateV5(out);
+  if (from < 6) migrateV6(out);
   out.counters = { invoiceSeq: 0, zSeq: 0, orderSeqByDay: {}, ...out.counters, schema: SCHEMA_VERSION };
   return out as D;
+}
+
+/**
+ * v6 : photos de la carte d'origine (produits et catégories). Les photos importées par l'établissement
+ * (Catalogue) sont conservées ; seules les photos fournies avec l'application sont remises à jour.
+ */
+function migrateV6(out: Partial<Data>) {
+  const builtIn = (img?: string) => !img || img.startsWith('/products/');
+  const catPhoto = new Map(CATEGORIES.map((c) => [c.id, c.image]));
+  const productPhoto = new Map(PRODUCTS.map((p) => [p.id, p.image]));
+  out.categories = out.categories?.map((c) => (builtIn(c.image) && catPhoto.has(c.id) ? { ...c, image: catPhoto.get(c.id) } : c));
+  out.products = out.products?.map((p) => (builtIn(p.image) && productPhoto.has(p.id) ? { ...p, image: productPhoto.get(p.id) } : p));
+}
+
+/** v5 : choix obligatoires de marque pour le produit Soda */
+function migrateV5(out: Partial<Data>) {
+  const drinks = OPTION_GROUPS.find((g) => g.id === 'og-soft-drinks');
+  if (drinks && !out.optionGroups?.some((g) => g.id === drinks.id)) {
+    out.optionGroups = [...(out.optionGroups ?? []), drinks];
+  }
+  out.products = out.products?.map((p) =>
+    p.id === 'bo-soda' && !p.optionGroupIds.includes('og-soft-drinks')
+      ? { ...p, optionGroupIds: [...p.optionGroupIds, 'og-soft-drinks'] }
+      : p,
+  );
 }
 
 /** v4 : chaque PIN en clair devient son empreinte (calcul identique sur tous les appareils) */

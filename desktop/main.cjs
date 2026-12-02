@@ -89,6 +89,46 @@ async function existingServer(base) {
   }
 }
 
+// ---------------------------------------------------------------------------- Impression silencieuse
+/**
+ * Pont utilisé par le serveur (server/printing.ts) pour imprimer les bons de préparation sur une
+ * imprimante installée sur ce PC, sans aucune fenêtre ni confirmation.
+ */
+function hiddenWindow(widthPx) {
+  return new BrowserWindow({ show: false, width: widthPx, height: 900, webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false } });
+}
+
+globalThis.daCoffeeDesktop = {
+  async listPrinters() {
+    await app.whenReady();
+    const win = hiddenWindow(400);
+    try {
+      const list = await win.webContents.getPrintersAsync();
+      return list.map((p) => ({ name: p.name, label: p.displayName || p.name, isDefault: !!p.isDefault }));
+    } finally {
+      win.destroy();
+    }
+  },
+  async printHtml(html, deviceName, widthMm) {
+    await app.whenReady();
+    const win = hiddenWindow(Math.round((widthMm * 96) / 25.4) + 40);
+    try {
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      // Hauteur réelle du bon : le papier en rouleau est coupé juste après
+      const heightPx = await win.webContents.executeJavaScript('document.documentElement.scrollHeight');
+      const height = Math.max(60000, Math.ceil((heightPx * 25400) / 96) + 8000);
+      await new Promise((resolve, reject) =>
+        win.webContents.print(
+          { silent: true, deviceName, printBackground: true, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height } },
+          (ok, reason) => (ok ? resolve() : reject(new Error(reason || 'impression refusée par Windows'))),
+        ),
+      );
+    } finally {
+      win.destroy();
+    }
+  },
+};
+
 function startBackend(config) {
   process.env.APP_ROOT = app.getAppPath();
   process.env.HOST = config.lanAccess === false ? '127.0.0.1' : '0.0.0.0';
@@ -200,6 +240,8 @@ async function createWindow(config) {
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // Une impression en cours (fenêtre cachée) ne doit pas garder l'application ouverte
+    app.quit();
   });
   await mainWindow.loadURL(base);
 }
