@@ -8,7 +8,7 @@
  *     port        port du serveur (3000)
  *     lanAccess   true : les tablettes peuvent se connecter ; false : ce PC seulement
  *     databaseUrl PostgreSQL facultatif, ex. postgres://utilisateur:motdepasse@serveur:5432/dacoffee
- *     mlUrl       service de prévisions facultatif (http://127.0.0.1:8000)
+ *     mlUrl       service de prévisions installé à part (facultatif ; sinon activé depuis l’écran Prévisions)
  *
  * DA_COFFEE_SMOKE=1 : démarre le serveur, vérifie qu'il répond, l'arrête proprement et quitte (tests, CI).
  *
@@ -142,6 +142,9 @@ function startBackend(config) {
   process.env.DATA_DIR = path.join(app.getPath('userData'), 'server-data');
   if (config.databaseUrl) process.env.DATABASE_URL = config.databaseUrl;
   if (config.mlUrl) process.env.ML_URL = config.mlUrl;
+  // Prévisions : activées depuis l'écran Prévisions ; Python et ses modules vont dans le dossier de l'application
+  process.env.ML_CODE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'ml') : path.join(app.getAppPath(), 'ml');
+  process.env.ML_RUNTIME_DIR = path.join(app.getPath('userData'), 'ml-runtime');
   require(path.join(app.getAppPath(), 'desktop', 'server.bundle.cjs'));
   backendStarted = true;
 }

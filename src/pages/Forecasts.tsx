@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Banknote, BrainCircuit, CalendarDays, ChartSpline, Coffee, Gauge, Package, RefreshCw, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, TriangleExclamationPoint, Truck,
+  Banknote, BrainCircuit, CalendarDays, ChartSpline, Circle, CircleCheck, Coffee, Gauge, LoaderCircle, Package, Power, RefreshCw, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp,
+  TriangleExclamationPoint, Truck,
 } from 'lucide-react';
 import { Button, Card, Empty, PageHeader, Segmented, Stat } from '../components/ui';
 import { addDays, dateLabel, dateTime, initials, serviceDay } from '../lib/format';
 import { apiFetch } from '../sync/client';
-import { toast } from '../store/ui';
+import { askConfirm, toast } from '../store/ui';
 import { useApp } from '../store/store';
 import { dn, locale, tr } from '../i18n';
 import type { Names } from '../types';
@@ -64,6 +65,28 @@ interface Results {
   data: { from: string; to: string; days: number; invoices: number };
   tasks: { sales?: SalesTask; demand?: DemandTask; stockout?: StockTask; anomalies?: AnomalyTask };
 }
+
+/** Service de prévisions : géré par le serveur (activé ici) ou installé à part (Docker…) */
+interface ServiceText {
+  key: string;
+  vars?: (string | number)[];
+}
+type Service =
+  | {
+      managed: true;
+      enabled: boolean;
+      state: 'disabled' | 'installing' | 'starting' | 'running' | 'error';
+      step: 'python' | 'modules' | 'start' | null;
+      detail: ServiceText | null;
+      progress: number | null;
+      error: ServiceText | null;
+      log: string[];
+      python: string | null;
+      since: number | null;
+      installed: boolean;
+    }
+  | { managed: false; enabled: true; state: 'running' | 'unreachable' };
+type ManagedService = Extract<Service, { managed: true }>;
 
 type Load = { state: 'loading' } | { state: 'offline' } | { state: 'empty'; message: string } | { state: 'ready'; data: Results };
 type View = 'sales' | 'products' | 'stock' | 'alerts' | 'quality';
@@ -125,9 +148,85 @@ export default function Forecasts() {
     }
   }, []);
 
+  // undefined : chargement ; null : serveur injoignable
+  const [service, setService] = useState<Service | null | undefined>(undefined);
+  const fetchService = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/ml/service');
+      if (!res.ok) throw new Error();
+      const s = (await res.json()) as Service;
+      setService(s);
+      return s;
+    } catch {
+      setService(null);
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     void fetchResults();
-  }, [fetchResults]);
+    void fetchService();
+  }, [fetchResults, fetchService]);
+
+  // Installation ou démarrage en cours : avancement toutes les 2 s, puis les prévisions
+  const preparing = service?.managed === true && (service.state === 'installing' || service.state === 'starting');
+  useEffect(() => {
+    if (!preparing) return;
+    const t = setInterval(async () => {
+      const s = await fetchService();
+      if (s?.state === 'running') void fetchResults();
+    }, 2000);
+    return () => clearInterval(t);
+  }, [preparing, fetchService, fetchResults]);
+
+  // Service prêt mais pas encore de résultats (premier calcul) : on revérifie toutes les 8 s
+  const waiting = service?.state === 'running' && (load.state === 'empty' || load.state === 'offline');
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => void fetchResults(), 8000);
+    return () => clearInterval(t);
+  }, [waiting, fetchResults]);
+
+  const enable = async (confirm: boolean) => {
+    if (
+      confirm &&
+      !(await askConfirm({
+        title: tr('Activer les prévisions ?'),
+        message:
+          service?.managed && service.installed
+            ? tr('Le service de prévisions redémarre sur le PC serveur, avec les modules déjà installés.')
+            : tr('Le PC serveur va télécharger les modules de calcul (jusqu’à 120 Mo, une seule fois), les installer puis calculer les premières prévisions. Comptez quelques minutes ; vous pouvez continuer à travailler pendant ce temps.'),
+        confirmLabel: tr('Activer'),
+      }))
+    ) {
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/ml/service/enable', { method: 'POST' });
+      if (!res.ok) throw new Error();
+      setService((await res.json()) as Service);
+    } catch {
+      toast(tr('Service de prévisions indisponible'), 'error');
+    }
+  };
+
+  const disable = async () => {
+    const ok = await askConfirm({
+      title: tr('Désactiver les prévisions ?'),
+      message: tr('Le service de prévisions s’arrête sur le PC serveur. Les modules restent installés : une nouvelle activation sera immédiate.'),
+      confirmLabel: tr('Désactiver'),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await apiFetch('/api/ml/service/disable', { method: 'POST' });
+      if (!res.ok) throw new Error();
+      setService((await res.json()) as Service);
+      setLoad({ state: 'offline' });
+    } catch {
+      toast(tr('Service de prévisions indisponible'), 'error');
+    }
+  };
 
   // Pendant un calcul, on vérifie toutes les 5 s
   const training = busy || (load.state === 'ready' && load.data.training);
@@ -175,12 +274,22 @@ export default function Forecasts() {
       <div className="mx-auto max-w-[1400px] p-6">
         {header}
         <Card>
-          {load.state === 'loading' ? (
+          {load.state === 'loading' || service === undefined ? (
             <Empty icon={<Sparkles size={42} />} title={tr('Chargement des prévisions…')} />
+          ) : service?.managed && service.state !== 'running' ? (
+            <Activation service={service} onEnable={() => enable(true)} onRetry={() => enable(false)} onDisable={disable} />
           ) : load.state === 'offline' ? (
-            <Empty icon={<BrainCircuit size={42} />} title={tr('Le service de prévisions n’est pas démarré')}>
-              {tr('Sur le PC serveur : « npm run ml » (ou « docker compose up »). Les prévisions apparaîtront ici automatiquement.')}
-            </Empty>
+            service === null ? (
+              <Empty icon={<BrainCircuit size={42} />} title={tr('Prévisions indisponibles')}>
+                {tr('Le serveur de l’application est injoignable depuis cet appareil.')}
+              </Empty>
+            ) : service.managed ? (
+              <Empty icon={<LoaderCircle size={42} className="animate-spin" />} title={tr('Démarrage du service de prévisions…')} />
+            ) : (
+              <Empty icon={<BrainCircuit size={42} />} title={tr('Le service de prévisions ne répond pas')}>
+                {tr('Il est installé à part sur ce serveur : prévenez la personne qui s’occupe de l’installation.')}
+              </Empty>
+            )
           ) : (
             <Empty icon={<CalendarDays size={42} />} title={tr('Pas encore de prévisions')}>
               {load.message ? `${tr(load.message)} ` : ''}
@@ -239,7 +348,113 @@ export default function Forecasts() {
       {view === 'products' && <ProductsView task={demand} />}
       {view === 'stock' && <StockView task={stockout} />}
       {view === 'alerts' && <AlertsView task={anomalies} onChange={fetchResults} />}
-      {view === 'quality' && <QualityView results={load.data} />}
+      {view === 'quality' && <QualityView results={load.data} service={service?.managed ? service : null} onDisable={disable} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------- Activation (aucune commande à taper)
+const STEPS: { key: ManagedService['step']; label: string }[] = [
+  { key: 'python', label: 'Python' },
+  { key: 'modules', label: 'Modules de calcul' },
+  { key: 'start', label: 'Démarrage' },
+];
+
+function Activation({ service, onEnable, onRetry, onDisable }: { service: ManagedService; onEnable: () => void; onRetry: () => void; onDisable: () => void }) {
+  if (service.state === 'disabled') {
+    const gains: [ReactNode, string][] = [
+      [<Banknote size={18} />, 'Les ventes des prochains jours'],
+      [<Coffee size={18} />, 'Les quantités à prévoir par produit'],
+      [<Truck size={18} />, 'Les articles à commander avant la rupture'],
+      [<ShieldCheck size={18} />, 'Les journées inhabituelles à vérifier'],
+    ];
+    return (
+      <div className="mx-auto max-w-2xl px-6 py-10 text-center">
+        <div className="mx-auto mb-4 grid size-16 place-items-center rounded-2xl bg-rust-600/10 text-rust-600">
+          <BrainCircuit size={34} />
+        </div>
+        <h2 className="text-2xl font-semibold">{tr('Activer les prévisions')}</h2>
+        <p className="mt-2 text-ink-soft">{tr('L’application apprend de votre historique de ventes pour annoncer :')}</p>
+        <ul className="mx-auto mt-5 grid max-w-xl gap-2 text-start sm:grid-cols-2">
+          {gains.map(([icon, label]) => (
+            <li key={label} className="flex items-center gap-2.5 rounded-xl bg-cream-100 px-3 py-2.5 text-[15px]">
+              <span className="text-rust-600">{icon}</span>
+              {tr(label)}
+            </li>
+          ))}
+        </ul>
+        <Button variant="primary" size="lg" className="mt-7" icon={<Sparkles size={20} />} onClick={onEnable}>
+          {tr('Activer les prévisions')}
+        </Button>
+        <p className="mt-5 text-sm text-ink-soft">
+          {service.installed
+            ? tr('Les modules de calcul sont déjà installés sur le PC serveur : l’activation est immédiate.')
+            : tr('Première activation : jusqu’à 120 Mo à télécharger une seule fois (connexion Internet nécessaire), environ 500 Mo sur le disque et quelques minutes d’installation. Ensuite, les prévisions démarrent seules avec l’application.')}
+        </p>
+        <p className="mt-1 text-sm text-ink-soft">{tr('Le calcul se fait sur le PC serveur : les données de vente ne quittent pas l’établissement.')}</p>
+      </div>
+    );
+  }
+
+  if (service.state === 'error') {
+    return (
+      <div className="mx-auto max-w-xl px-6 py-10 text-center">
+        <div className="mx-auto mb-4 grid size-16 place-items-center rounded-2xl bg-red-100 text-red-700">
+          <TriangleExclamationPoint size={32} />
+        </div>
+        <h2 className="text-xl font-semibold">{tr('L’activation des prévisions n’a pas abouti')}</h2>
+        {service.error && <p className="mt-2 text-ink-soft">{tr(service.error.key, service.error.vars)}</p>}
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Button variant="primary" icon={<RefreshCw size={18} />} onClick={onRetry}>
+            {tr('Réessayer')}
+          </Button>
+          <Button variant="ghost" icon={<Power size={18} />} onClick={onDisable}>
+            {tr('Désactiver')}
+          </Button>
+        </div>
+        {service.log.length > 0 && (
+          <details className="mt-6 text-start">
+            <summary className="cursor-pointer text-sm text-ink-soft">{tr('Détails techniques (pour le support)')}</summary>
+            <pre dir="ltr" className="mt-2 max-h-60 overflow-auto rounded-xl bg-cream-100 p-3 text-xs whitespace-pre-wrap">
+              {service.log.join('\n')}
+            </pre>
+          </details>
+        )}
+      </div>
+    );
+  }
+
+  // Installation / démarrage
+  const current = Math.max(0, STEPS.findIndex((s) => s.key === service.step));
+  const pct = Math.round((service.progress ?? 0) * 100);
+  return (
+    <div className="mx-auto max-w-xl px-6 py-10">
+      <h2 className="text-xl font-semibold">{tr('Installation des prévisions')}</h2>
+      <ol className="mt-5 space-y-2.5">
+        {STEPS.map((s, i) => (
+          <li key={s.label} className="flex items-center gap-3">
+            {i < current ? (
+              <CircleCheck size={22} className="text-emerald-600" />
+            ) : i === current ? (
+              <LoaderCircle size={22} className="animate-spin text-rust-600" />
+            ) : (
+              <Circle size={22} className="text-cream-300" />
+            )}
+            <span className={i === current ? 'font-medium' : 'text-ink-soft'}>{tr(s.label)}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-6 h-2.5 overflow-hidden rounded-full bg-cream-200">
+        <div className="h-full rounded-full bg-rust-600 transition-[width] duration-700" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-2 flex justify-between gap-4 text-sm text-ink-soft">
+        <span className="truncate">{service.detail ? tr(service.detail.key, service.detail.vars) : ''}</span>
+        <span className="tabular-nums">{pct} %</span>
+      </div>
+      <p className="mt-6 text-sm text-ink-soft">{tr('Vous pouvez continuer à travailler : l’installation se poursuit sur le PC serveur, même si vous quittez cet écran.')}</p>
+      <Button variant="ghost" size="sm" className="mt-3" onClick={onDisable}>
+        {tr('Annuler')}
+      </Button>
     </div>
   );
 }
@@ -516,7 +731,7 @@ function metricText(key: string, v: unknown) {
   return (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 1000) / 1000).toLocaleString(locale());
 }
 
-function QualityView({ results }: { results: Results }) {
+function QualityView({ results, service, onDisable }: { results: Results; service: ManagedService | null; onDisable: () => void }) {
   const tasks = useMemo(() => Object.values(results.tasks).filter(Boolean) as TaskBase[], [results]);
   return (
     <div className="space-y-4">
@@ -575,6 +790,24 @@ function QualityView({ results }: { results: Results }) {
           </Panel>
         );
       })}
+      {service?.state === 'running' && (
+        <Panel
+          title={tr('Service de prévisions')}
+          aside={<span className="rounded-full bg-emerald-100 px-3 py-1 text-sm text-emerald-800">{tr('Activé')}</span>}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-soft">
+              {service.since ? tr('Démarré le {0}', [dateTime(service.since)]) : ''}
+              {service.python ? ` · Python ${service.python}` : ''}
+              <br />
+              {tr('Les modèles se réentraînent seuls une fois par journée de service ; « Recalculer » relance le calcul à la demande.')}
+            </p>
+            <Button variant="ghost" icon={<Power size={18} />} onClick={onDisable}>
+              {tr('Désactiver les prévisions')}
+            </Button>
+          </div>
+        </Panel>
+      )}
       <Card className="p-5 text-sm text-ink-soft">
         <div className="mb-2 font-semibold text-ink">{tr('Lire les indicateurs')}</div>
         <ul className="grid gap-1 md:grid-cols-2">

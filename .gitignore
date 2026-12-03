@@ -22,3 +22,6 @@ sauvegardes-externes/
 
 # Vidéo de présentation et ses sources (fichiers lourds, gardés sur ce PC)
 marketing/
+
+# Python et modules de calcul des prévisions (installés depuis l’écran Prévisions)
+ml-runtime/

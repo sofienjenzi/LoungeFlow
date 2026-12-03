@@ -101,7 +101,7 @@ Données : `%APPDATA%\DA Coffee\server-data` (même format que `server-data/`, s
 
 **Mettre à jour** : après une modification du code, relancez `npm run desktop:build` (ou téléchargez les exécutables de la CI) : l'exe de `release/` ne contient que la version du moment où il a été construit. Augmentez `version` dans `package.json` à chaque livraison : le fichier change de nom (`DA-Coffee-0.1.4-…`) et la version s'affiche dans le titre de la fenêtre. Lancer une version plus récente pendant que l'ancienne est ouverte ferme proprement l'ancienne (données enregistrées) et démarre la nouvelle ; les données de `%APPDATA%\DA Coffee` sont conservées.
 
-`lanAccess: false` réserve l'application à ce PC ; `databaseUrl` active PostgreSQL (ex. `postgres://utilisateur:motdepasse@serveur:5432/dacoffee`, base installée séparément) ; `mlUrl` indique le service de prévisions s'il tourne ailleurs. Une seule fenêtre peut être ouverte à la fois ; si un serveur DA Coffee tourne déjà sur ce port (`npm start`), la fenêtre s'y connecte. La fermeture de la fenêtre enregistre les données. En cas de problème d'affichage (vieux pilote graphique, machine virtuelle, bureau à distance), l'application redémarre seule en mode graphique de secours.
+`lanAccess: false` réserve l'application à ce PC ; `databaseUrl` active PostgreSQL (ex. `postgres://utilisateur:motdepasse@serveur:5432/dacoffee`, base installée séparément) ; `mlUrl` indique le service de prévisions s'il tourne ailleurs (sinon, il s'active d'un bouton dans l'écran Prévisions). Une seule fenêtre peut être ouverte à la fois ; si un serveur DA Coffee tourne déjà sur ce port (`npm start`), la fenêtre s'y connecte. La fermeture de la fenêtre enregistre les données. En cas de problème d'affichage (vieux pilote graphique, machine virtuelle, bureau à distance), l'application redémarre seule en mode graphique de secours.
 
 Construction : le serveur est assemblé en un seul fichier (`desktop/bundle.mjs`, esbuild), l'installateur ne contient donc que ce fichier, l'application construite (`dist/`) et le lanceur (`desktop/main.cjs`). Node.js 22.12 ou plus récent est recommandé pour construire. La CI construit les deux exécutables sur Windows, démarre l'exe pour de vrai (`DA_COFFEE_SMOKE=1`) et les met à disposition dans l'onglet *Actions*.
 
@@ -178,17 +178,17 @@ Le meilleur modèle est retenu automatiquement sur des jours qu’il n’a pas v
 
 Le **délai de livraison** de chaque fournisseur (Stock › Fournisseurs) améliore l’annonce des ruptures.
 
-**Fonctionnement** : le dossier `ml/` (Python) lit les données du serveur (`state.json`) sans jamais les modifier, compare les modèles et écrit le rapport et les prévisions dans `server-data/ml/` (`latest.json`, `runs.jsonl` pour suivre les performances dans le temps, `models/` pour le modèle retenu). Une petite API (FastAPI) les sert ; le serveur de l’application la relaie sur `/api/ml/*`, les tablettes ne parlent donc qu’à lui. Le service se réentraîne seul une fois par journée de service ; le bouton « Recalculer » le relance à la demande.
+**Activation, sans aucune commande** : le gérant ouvre **Prévisions** et touche « Activer les prévisions », puis confirme. Le PC serveur s’occupe de tout, avec l’avancement affiché à l’écran (Python › Modules de calcul › Démarrage) :
 
-```powershell
-pip install -r ml/requirements.txt
-```
+1. il utilise Python 3.11 à 3.14 s’il est déjà installé ; sinon il télécharge l’installateur officiel de python.org, vérifie qu’il est bien signé par la Python Software Foundation et l’installe sans fenêtre dans le dossier de l’application (`ml-runtime`) ;
+2. il installe les modules de calcul dans un environnement isolé (jusqu’à 120 Mo à télécharger une seule fois avec Python, Internet nécessaire ; environ 500 Mo sur le disque). Une connexion lente ou qui coupe est prise en charge : chaque fichier est réessayé, puis toute l’installation jusqu’à 3 fois, sans retélécharger ce qui est déjà arrivé ;
+3. il démarre le service, puis le relance à chaque démarrage de l’application et s’il s’arrête.
 
-```powershell
-npm run ml
-```
+En cas de problème (pas d’Internet, disque plein…), l’écran l’explique en clair avec un bouton « Réessayer » et des détails techniques pour le support. « Désactiver les prévisions » (onglet Fiabilité) arrête le service ; les modules restent installés et une réactivation est immédiate. Après une mise à jour de l’application qui change la liste des modules, l’installation se complète toute seule.
 
-`npm run ml:train` entraîne une fois et affiche le résultat. Suivi des expériences avec MLflow (facultatif) : définir `MLFLOW_TRACKING_URI` (par exemple `file:./mlruns`) avant l’entraînement, puis `mlflow ui`.
+**Fonctionnement** : le dossier `ml/` (Python) lit les données du serveur (`state.json`) sans jamais les modifier, compare les modèles et écrit le rapport et les prévisions dans `server-data/ml/` (`latest.json`, `runs.jsonl` pour suivre les performances dans le temps, `models/` pour le modèle retenu). Une petite API (FastAPI) les sert sur 127.0.0.1 ; le serveur de l’application la démarre (`server/ml-service.ts`) et la relaie sur `/api/ml/*`, les tablettes ne parlent donc qu’à lui. Le service se réentraîne seul une fois par journée de service ; le bouton « Recalculer » le relance à la demande. L’application Windows embarque le dossier `ml/` ; Python et les modules vont dans `%APPDATA%\DA Coffee\ml-runtime`.
+
+Pour les développeurs : `npm run ml:train` entraîne une fois et affiche le résultat (avec `pip install -r ml/requirements.txt` dans votre Python). Suivi des expériences avec MLflow (facultatif) : définir `MLFLOW_TRACKING_URI` (par exemple `file:./mlruns`) avant l’entraînement, puis `mlflow ui`. Un service installé à part (Docker Compose) se déclare avec `ML_URL` (ou `mlUrl` dans les réglages de l’application Windows) : il est alors relayé tel quel, sans bouton d’activation.
 
 ### Historique de démonstration
 
@@ -202,7 +202,7 @@ npm run demo:seed
 npm run demo
 ```
 
-`npm run demo` démarre l’application sur cet historique **et** le service de prévisions. Le générateur rejoue les vraies actions de l’application (commandes, postes, paiements, remises, annulations, remboursements, stock, caisses X/Z, pointages) avec des habitudes crédibles : heures de pointe, week-ends, saisons, jours fériés, promotions chicha, hausse de prix, oublis et retards de livraison, et quelques épisodes anormaux étiquetés (`ml-labels.json`) pour mesurer la détection. Options : `npm run demo:seed -- --days 180 --seed 7 --force`.
+`npm run demo` démarre l’application sur cet historique ; les prévisions s’activent comme dans la vraie application (Prévisions › « Activer les prévisions », choix retenu pour la démo). Le générateur rejoue les vraies actions de l’application (commandes, postes, paiements, remises, annulations, remboursements, stock, caisses X/Z, pointages) avec des habitudes crédibles : heures de pointe, week-ends, saisons, jours fériés, promotions chicha, hausse de prix, oublis et retards de livraison, et quelques épisodes anormaux étiquetés (`ml-labels.json`) pour mesurer la détection. Options : `npm run demo:seed -- --days 180 --seed 7 --force`.
 
 > L’historique de démonstration pèse environ 30 Mo (4 mois) : chaque tablette le reçoit et l’enregistre. Arrêtez la démo et relancez `npm start` pour revenir aux vraies données ; chaque tablette garde une sauvegarde locale de ses données avant de changer de serveur (Réglages › Sauvegarde).
 
@@ -358,11 +358,12 @@ server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, jou
                devices.ts (association des tablettes : codes, clés, retrait)
                external-backup.ts (sauvegarde externe : dossier, rotation, vérification, chiffrement)
                printing.ts + ticket-doc.ts (bons des postes : ESC/POS réseau ou imprimante du PC, file par imprimante)
-               demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
+               ml-service.ts (prévisions activées d'un bouton : Python, modules, démarrage, surveillance)
+               demo/history.ts (historique de démonstration), demo/serve.ts (démo)
 desktop/       main.cjs (application Windows Electron), bundle.mjs (serveur en un fichier), resources/ (icône)
 offline/       sw.js (service worker : rechargement sans réseau), plugin.ts (liste des fichiers et version au build)
 tests/         core.test.ts (règles métier), printing.test.ts (bons ESC/POS), server.test.ts (serveur réel, impression
-               sur une fausse imprimante réseau, arrêt brutal, reprise PostgreSQL)
+               sur une fausse imprimante réseau, arrêt brutal, reprise PostgreSQL, activation des prévisions)
 ml/            loungeflow_ml/ (Python) : data.py (lecture), sales.py, demand.py, stock.py, anomalies.py,
                train.py (comparaison, rapport, MLflow), api.py (FastAPI) ; Dockerfile, requirements.txt
 src/

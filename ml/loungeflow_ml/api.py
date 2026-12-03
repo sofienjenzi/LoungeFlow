@@ -8,6 +8,8 @@ Réentraîne automatiquement une fois par jour, dès qu'une nouvelle journée de
 from __future__ import annotations
 
 import json
+import os
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -73,9 +75,19 @@ def _scheduler():
         time.sleep(CHECK_EVERY)
 
 
+def _exit_with_app():
+    """Démarré par l'application : s'arrête quand elle ferme le tube (y compris après un arrêt brutal)."""
+    try:
+        sys.stdin.buffer.read()
+    finally:
+        os._exit(0)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     threading.Thread(target=_scheduler, daemon=True, name="planificateur").start()
+    if os.environ.get("LOUNGEFLOW_WATCH_STDIN") == "1":
+        threading.Thread(target=_exit_with_app, daemon=True, name="application").start()
     yield
 
 

@@ -5,7 +5,7 @@
  *   npm test
  */
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -374,5 +374,114 @@ describe('PostgreSQL', { skip: !TEST_DB && 'TEST_DATABASE_URL non défini' }, ()
     const state = await admin.query('SELECT seq FROM app_state WHERE id = 1');
     assert.ok(Number(state.rows[0].seq) >= 3, 'l’état complet est réécrit au démarrage');
     await admin.end();
+  });
+});
+
+// ---------------------------------------------------------------------------- Prévisions activées depuis l'application
+const PYTHON = ['python3', 'python'].find(
+  (p) => spawnSync(p, ['-c', 'import sys, venv, ensurepip; assert sys.version_info >= (3, 11)'], { stdio: 'ignore' }).status === 0,
+);
+
+/** Faux service de prévisions (même lancement que le vrai : python -m uvicorn …), sans module à télécharger */
+function fakeMlCode(dir: string) {
+  const code = path.join(dir, 'ml');
+  fs.mkdirSync(path.join(code, 'loungeflow_ml'), { recursive: true });
+  fs.writeFileSync(path.join(code, 'requirements.txt'), '# rien à télécharger pour le test\n');
+  fs.writeFileSync(path.join(code, 'loungeflow_ml', '__init__.py'), '');
+  fs.writeFileSync(path.join(code, 'loungeflow_ml', 'api.py'), 'app = None\n');
+  fs.writeFileSync(
+    path.join(code, 'uvicorn.py'),
+    [
+      'import json, os, sys, threading',
+      'from http.server import BaseHTTPRequestHandler, HTTPServer',
+      "port = int(sys.argv[sys.argv.index('--port') + 1])",
+      "open(os.path.join(os.getcwd(), 'port.txt'), 'w').write(str(port))",
+      'class H(BaseHTTPRequestHandler):',
+      '    def do_GET(self):',
+      "        body = {'/health': {'status': 'ok'}, '/predictions': {'fake': True}}.get(self.path)",
+      '        self.send_response(200 if body else 404)',
+      "        self.send_header('Content-Type', 'application/json')",
+      '        self.end_headers()',
+      "        self.wfile.write(json.dumps(body or {}).encode())",
+      '    def log_message(self, *a):',
+      '        pass',
+      'def watch():',
+      '    sys.stdin.buffer.read()',
+      '    os._exit(0)',
+      "if os.environ.get('LOUNGEFLOW_WATCH_STDIN') == '1':",
+      '    threading.Thread(target=watch, daemon=True).start()',
+      "HTTPServer(('127.0.0.1', port), H).serve_forever()",
+      '',
+    ].join('\n'),
+  );
+  return code;
+}
+
+describe('prévisions activées depuis l’application', { skip: !PYTHON && 'Python 3.11+ (avec venv) absent' }, () => {
+  it('« Activer » prépare Python et démarre le service, qui repart seul au redémarrage ; « Désactiver » l’arrête', { timeout: 300_000 }, async () => {
+    const dir = tmp();
+    const code = fakeMlCode(dir);
+    const runtime = path.join(dir, 'runtime');
+    const data = path.join(dir, 'data');
+    const env = { ML_URL: '', ML_CODE_DIR: code, ML_RUNTIME_DIR: runtime, ML_PYTHON: PYTHON! };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const alive = async (port: string) => {
+      try {
+        return (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) })).ok;
+      } catch {
+        return false;
+      }
+    };
+    const stopped = async (port: string) => {
+      for (let i = 0; i < 40; i++) {
+        if (!(await alive(port))) return true;
+        await wait(250);
+      }
+      return false;
+    };
+
+    let server = await startServer(data, env);
+    const status = async () => (await fetch(`${server.base}/api/ml/service`)).json();
+    const until = async (state: string) => {
+      for (let i = 0; i < 480; i++) {
+        const s = await status();
+        if (s.state === state) return s;
+        if (s.state === 'error') throw new Error(`Activation en erreur : ${JSON.stringify(s)}\n${server.output()}`);
+        await wait(500);
+      }
+      throw new Error(`Délai dépassé (${JSON.stringify(await status())})`);
+    };
+
+    // Rien ne démarre tant que le gérant n'a pas activé
+    const before = await status();
+    assert.deepEqual([before.state, before.enabled, before.installed], ['disabled', false, false]);
+    assert.equal((await fetch(`${server.base}/api/ml/predictions`)).status, 503);
+
+    const first = await (await fetch(`${server.base}/api/ml/service/enable`, { method: 'POST' })).json();
+    assert.ok(['installing', 'starting', 'running'].includes(first.state), first.state);
+    const running = await until('running');
+    assert.deepEqual([running.enabled, running.installed], [true, true]);
+    assert.deepEqual(await (await fetch(`${server.base}/api/ml/predictions`)).json(), { fake: true });
+    const installedAt = JSON.parse(fs.readFileSync(path.join(runtime, 'install.json'), 'utf8')).at;
+    const port1 = fs.readFileSync(path.join(code, 'port.txt'), 'utf8');
+
+    // Arrêt brutal du serveur : le service s'arrête aussi (pas d'orphelin), puis repart seul, sans réinstallation
+    await kill(server.child);
+    assert.ok(await stopped(port1), 'le service doit s’arrêter avec le serveur');
+    server = await startServer(data, env);
+    await until('running');
+    assert.deepEqual(await (await fetch(`${server.base}/api/ml/predictions`)).json(), { fake: true });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(runtime, 'install.json'), 'utf8')).at, installedAt, 'pas de réinstallation');
+
+    // « Désactiver » : arrêté, et le choix est retenu
+    const port2 = fs.readFileSync(path.join(code, 'port.txt'), 'utf8');
+    const off = await (await fetch(`${server.base}/api/ml/service/disable`, { method: 'POST' })).json();
+    assert.deepEqual([off.state, off.enabled, off.installed], ['disabled', false, true], 'désactivé, mais les modules restent installés');
+    assert.ok(await stopped(port2), 'le service doit s’arrêter');
+    assert.equal((await fetch(`${server.base}/api/ml/predictions`)).status, 503);
+    await kill(server.child);
+    server = await startServer(data, env);
+    assert.equal((await status()).state, 'disabled');
+    await kill(server.child);
   });
 });

@@ -7,7 +7,7 @@
  *
  * - Facultatif : PostgreSQL (DATABASE_URL) reçoit chaque action et un état complet périodique (storage-pg.ts)
  *
- * Lancement : npm start   (variables : PORT, HOST, DATA_DIR, TZ, DATABASE_URL, ML_URL)
+ * Lancement : npm start   (variables : PORT, HOST, DATA_DIR, TZ, DATABASE_URL, ML_URL, ML_CODE_DIR, ML_RUNTIME_DIR)
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -26,6 +26,7 @@ import { openPgStorage, type PgStorage } from './storage-pg';
 import { createDeviceRegistry } from './devices';
 import { checkFolder, createExternalBackup } from './external-backup';
 import { createPrinting, STATIONS } from './printing';
+import { createMlService } from './ml-service';
 import { sameHash } from '../src/lib/pin';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
@@ -473,8 +474,56 @@ function serveMetrics(res: http.ServerResponse) {
 }
 
 // ---------------------------------------------------------------------------- Prévisions (service Python, dossier ml/)
-const ML_URL = (process.env.ML_URL ?? 'http://127.0.0.1:8000').replace(/\/+$/, '');
+/**
+ * Par défaut, le serveur gère lui-même le service (activé d'un bouton dans l'écran Prévisions, voir ml-service.ts).
+ * ML_URL : service installé à part (Docker Compose…), que le serveur se contente de relayer.
+ */
+const ML_EXTERNAL = (process.env.ML_URL ?? '').trim().replace(/\/+$/, '');
+const mlService = ML_EXTERNAL
+  ? null
+  : createMlService({
+      dataDir: DATA_DIR,
+      codeDir: path.resolve(process.env.ML_CODE_DIR ?? path.join(ROOT, 'ml')),
+      runtimeDir: path.resolve(process.env.ML_RUNTIME_DIR ?? path.join(path.dirname(DATA_DIR), 'ml-runtime')),
+      log: (m) => console.log(m),
+      onReady: (first) => {
+        if (first) notice('success', 'Prévisions activées : premier calcul en cours.');
+      },
+    });
 const ML_ROUTES: Record<string, 'GET' | 'POST'> = { health: 'GET', predictions: 'GET', train: 'POST', feedback: 'POST' };
+
+/** État du service pour l'écran Prévisions (installation, démarrage, erreur…) */
+async function handleMlService(req: http.IncomingMessage, res: http.ServerResponse, action: string) {
+  const reply = (status: number, body: unknown) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  if (!mlService) {
+    if (action !== '' || req.method !== 'GET') return reply(409, { error: 'Service de prévisions installé à part' });
+    const ok = await new Promise<boolean>((resolve) => {
+      const r = http.get(`${ML_EXTERNAL}/health`, { timeout: 3_000 }, (up) => {
+        up.resume();
+        resolve(up.statusCode === 200);
+      });
+      r.on('timeout', () => r.destroy());
+      r.on('error', () => resolve(false));
+    });
+    return reply(200, { managed: false, enabled: true, state: ok ? 'running' : 'unreachable' });
+  }
+  if (action === '' && req.method === 'GET') return reply(200, mlService.status());
+  if (action === '/enable' && req.method === 'POST') {
+    const was = mlService.status().enabled;
+    const s = mlService.enable();
+    if (!was) serverAction('log', ['Prévisions activées', '']);
+    return reply(200, s);
+  }
+  if (action === '/disable' && req.method === 'POST') {
+    const s = await mlService.disable();
+    serverAction('log', ['Prévisions désactivées', '']);
+    return reply(200, s);
+  }
+  reply(404, { error: 'Inconnu' });
+}
 
 /** Relais vers le service de prévisions : les tablettes ne parlent qu'à ce serveur */
 function proxyMl(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
@@ -482,9 +531,12 @@ function proxyMl(req: http.IncomingMessage, res: http.ServerResponse, route: str
     if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
   };
+  if (route === 'service' || route.startsWith('service/')) return void handleMlService(req, res, route.slice('service'.length)).catch(() => json(500, { error: 'Erreur' }));
   if (ML_ROUTES[route] !== req.method) return json(404, { error: 'Inconnu' });
+  const target = mlService ? mlService.url() : ML_EXTERNAL;
+  if (!target) return json(503, { error: 'Service de prévisions indisponible', unavailable: true });
   const upstream = http.request(
-    `${ML_URL}/${route}`,
+    `${target}/${route}`,
     { method: req.method, headers: { 'Content-Type': 'application/json' }, timeout: 20_000 },
     (r) => {
       res.writeHead(r.statusCode ?? 502, { 'Content-Type': r.headers['content-type'] ?? 'application/json', 'Cache-Control': 'no-store' });
@@ -844,6 +896,7 @@ async function saveBeforeExit() {
   try {
     writeSnapshot(true);
     devicesRegistry.flush();
+    await mlService?.stop();
     await pgStore?.close();
   } catch (e) {
     console.error('Enregistrement à l’arrêt incomplet :', (e as Error).message);
@@ -857,6 +910,8 @@ async function shutdown() {
 (globalThis as { daCoffeeServer?: { stop: () => Promise<boolean> } }).daCoffeeServer = { stop: saveBeforeExit };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Arrêt brutal du serveur : le service de prévisions ne doit pas rester seul en mémoire
+process.on('exit', () => mlService?.killNow());
 
 /** Dernière action connue sur disque (instantané + journal) */
 function localLastSeq() {
@@ -923,7 +978,9 @@ async function start() {
   const bk = externalBackup.status();
   console.log(`   Sauvegarde externe : ${bk.configured ? `${bk.dir}${bk.encrypted ? ' (chiffrée)' : ''}` : 'non configurée (Réglages › Sauvegarde externe)'}`);
   if (externalBackup.due()) void runExternalBackup('Au démarrage');
-  console.log(`   PostgreSQL : ${pgStore ? `oui (état complet toutes les ${PG_SNAPSHOT_MS / 60_000} min + journal à chaque action)` : 'non (fichiers locaux seulement)'}\n`);
+  console.log(`   PostgreSQL : ${pgStore ? `oui (état complet toutes les ${PG_SNAPSHOT_MS / 60_000} min + journal à chaque action)` : 'non (fichiers locaux seulement)'}`);
+  console.log(`   Prévisions : ${ML_EXTERNAL ? `service externe (${ML_EXTERNAL})` : mlService?.status().enabled ? 'activées, démarrage du service…' : 'non activées (écran Prévisions › Activer les prévisions)'}\n`);
+  mlService?.autoStart();
   });
 }
 start().catch((e: Error) => { console.error('Démarrage impossible :', e.message); process.exit(1); });
