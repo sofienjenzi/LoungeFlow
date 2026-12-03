@@ -51,9 +51,9 @@ Le catalogue est pré-rempli à partir du menu DA (≈ 130 articles, prix en DT,
 
 **Caisses** (une par personne) :
 1. Chaque personne qui encaisse ouvre **sa caisse** avec le fond remis par le gérant (Caisse › Ouvrir ma caisse). Un serveur sans droit d’encaisser fait valider le paiement par le gérant, et l’argent va dans la caisse du gérant.
-2. En fin de service, elle **clôture sa caisse** en comptant le tiroir : c’est le **rapport X**.
+2. En fin de service, elle **clôture sa caisse** en comptant le tiroir : c’est le **rapport X**. Ses tables encore ouvertes doivent d’abord être encaissées ou confiées à un collègue (Transférer › Changer de serveur) ; pour la dernière caisse ouverte, ce sont toutes les tables. Les commandes restées vides (aucun article) sont libérées automatiquement.
 3. Le gérant **valide** la somme qu’il reçoit (justification obligatoire en cas d’écart).
-4. Quand toutes les caisses sont clôturées et validées, le gérant fait la **clôture de journée** : c’est le **rapport Z**, qui regroupe toutes les caisses.
+4. Quand toutes les caisses sont clôturées et validées et qu’aucune table n’est encore ouverte, le gérant fait la **clôture de journée** : c’est le **rapport Z**, qui regroupe toutes les caisses.
 
 **Détail des ventes aux clôtures** : à la clôture X comme à la clôture Z, un panneau « Détail des ventes » montre les ventes :
 - **par catégorie** (café, petit déjeuner, milkshake…) ;

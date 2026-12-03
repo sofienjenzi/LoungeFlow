@@ -1,17 +1,20 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, ChartColumn, CircleCheck, Lock, Printer, Unlock, UserPlus, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ChartColumn, CircleCheck, Lock, Printer, TriangleExclamationPoint, Unlock, UserPlus, Wallet } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useApp, useCurrentUser } from '../store/store';
 import { askConfirm, askReason, toast } from '../store/ui';
 import { AmountPad, Badge, Button, Card, Empty, Field, Modal, PageHeader, Stat, inputCls } from '../components/ui';
 import { printX, printZ } from '../components/printing';
-import { dateTime, money, time } from '../lib/format';
+import { dateTime, money, serviceDay, time } from '../lib/format';
 import { can, hasPrivilege, PAYMENT_LABEL } from '../lib/permissions';
 import { cashSummary, daySummary, DEFAULT_REPORT_DETAILS, METHODS } from '../lib/reports';
 import { ReportDetailsPanel } from '../components/ReportDetails';
-import { userName } from '../lib/labels';
+import { orderLabel, userName } from '../lib/labels';
+import { closingScope, ordersBlockingCash, ordersBlockingDay } from '../lib/closing';
+import { orderRemaining } from '../lib/totals';
 import { saveSnapshot } from '../lib/backup';
 import { tr } from '../i18n';
-import type { CashSession, ReportDetails } from '../types';
+import type { CashSession, Order, ReportDetails } from '../types';
 
 const ownerOf = (c: CashSession) => c.ownerId ?? c.openedBy;
 /** Détails proposés par défaut (Réglages › Contenu des rapports X et Z) */
@@ -290,11 +293,12 @@ function SessionPanel({ session, actions }: { session: CashSession; actions: Rea
 
 function DayCard({ team, onClose }: { team: CashSession[]; onClose: () => void }) {
   const { invoices, orders } = useApp();
+  const [showOrders, setShowOrders] = useState(false);
   const d = daySummary(team, invoices);
   const open = team.filter((c) => !c.closedAt).length;
   const toValidate = team.filter((c) => c.closedAt && !c.validatedAt).length;
-  const openOrders = orders.filter((o) => o.status === 'ouverte').length;
-  const blocked = team.length === 0 || open > 0 || toValidate > 0;
+  const openOrders = ordersBlockingDay(orders);
+  const blocked = team.length === 0 || open > 0 || toValidate > 0 || openOrders.length > 0;
   return (
     <Card className="mt-4 flex flex-wrap items-center gap-4 p-5">
       <div className="flex-1">
@@ -304,11 +308,24 @@ function DayCard({ team, onClose }: { team: CashSession[]; onClose: () => void }
         </div>
         {open > 0 && <div className="mt-1 text-sm text-amber-800">{tr('{0} caisse(s) encore ouverte(s) : chaque caisse doit être clôturée (X).', [open])}</div>}
         {toValidate > 0 && <div className="mt-1 text-sm text-amber-800">{tr('{0} caisse(s) à valider.', [toValidate])}</div>}
-        {openOrders > 0 && <div className="mt-1 text-sm text-ink-soft">{tr('{0} commande(s) encore ouvertes resteront pour demain.', [openOrders])}</div>}
+        {openOrders.length > 0 && (
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-amber-800">
+            {tr('{0} table(s) ou commande(s) encore ouverte(s) : à encaisser avant la clôture de journée.', [openOrders.length])}
+            <Button size="sm" variant="ghost" className="!h-8" onClick={() => setShowOrders(true)}>
+              {tr('Voir')}
+            </Button>
+          </div>
+        )}
       </div>
       <Button variant="dark" size="lg" icon={<Lock size={20} />} disabled={blocked} onClick={onClose}>
         {tr('Clôturer la journée (Z)')}
       </Button>
+      {showOrders && (
+        <Modal title={tr('Tables encore ouvertes')} onClose={() => setShowOrders(false)} width="max-w-2xl">
+          <p className="mb-4 text-sm text-ink-soft">{tr('La journée se clôture quand toutes les tables sont encaissées.')}</p>
+          <OpenOrdersList orders={openOrders} onOpen={() => setShowOrders(false)} />
+        </Modal>
+      )}
     </Card>
   );
 }
@@ -380,8 +397,10 @@ function MoveModal({ kind, session, onClose }: { kind: 'entree' | 'sortie'; sess
 }
 
 function CloseModal({ session, onClose }: { session: CashSession; onClose: () => void }) {
-  const { invoices, users } = useApp();
+  const { invoices, users, orders, cashSessions } = useApp();
   const closeCash = useApp((s) => s.closeCash);
+  const blocking = useMemo(() => ordersBlockingCash(session.id, cashSessions, orders), [session.id, cashSessions, orders]);
+  const { last } = closingScope(session.id, cashSessions);
   const s = cashSummary(session, invoices);
   const [counted, setCounted] = useState(0);
   const [note, setNote] = useState('');
@@ -401,44 +420,103 @@ function CloseModal({ session, onClose }: { session: CashSession; onClose: () =>
       onClose={onClose}
       width="max-w-4xl"
       footer={
-        <Button variant="dark" size="lg" icon={<Lock size={18} />} onClick={doClose}>
+        <Button variant="dark" size="lg" icon={<Lock size={18} />} onClick={doClose} disabled={blocking.length > 0}>
           {tr('Clôturer et imprimer le X')}
         </Button>
       }
     >
-      <div className="grid grid-cols-2 gap-6">
-        <div className="space-y-2 text-sm">
-          <Row l={tr('Fond de caisse')} r={money(session.openingFloat)} />
-          <Row l={tr('+ Ventes espèces')} r={money(s.byMethod.especes)} />
-          <Row l={tr('+ Pourboires espèces')} r={money(s.tips)} />
-          <Row l={tr('+ Entrées')} r={money(s.entries)} />
-          <Row l={tr('− Sorties')} r={money(s.exits)} />
-          <Row l={tr('− Remboursements espèces')} r={money(s.refundsByMethod.especes)} />
-          <div className="border-t border-cream-300 pt-2">
-            <Row l={<b>{tr('Espèces attendues')}</b>} r={<b>{money(s.expectedCash)}</b>} />
-          </div>
-          <Row l={tr('Espèces comptées')} r={money(counted)} />
-          <div className={`rounded-xl p-3 text-base font-semibold ${diff === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
-            <Row l={tr('Écart')} r={`${diff > 0 ? '+' : ''}${money(diff)}`} />
-          </div>
-          <div className="pt-1">
-            {METHODS.filter((m) => m !== 'especes').map((m) => (
-              <Row key={m} l={PAYMENT_LABEL[m]} r={money(s.byMethod[m] - s.refundsByMethod[m])} />
-            ))}
-          </div>
-          <Field label={tr('Commentaire (facultatif)')}>
-            <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
-          </Field>
-        </div>
+      {blocking.length > 0 ? (
         <div>
-          <p className="mb-2 text-sm text-ink-soft">{tr('Montant compté dans le tiroir')}</p>
-          <AmountPad value={counted} onChange={setCounted} />
+          <div className="mb-4 flex gap-3 rounded-xl bg-amber-50 p-4 text-amber-900">
+            <TriangleExclamationPoint size={22} className="mt-0.5 shrink-0" />
+            <div>
+              <div className="font-semibold">{tr('{0} table(s) encore ouverte(s) : la caisse ne peut pas être clôturée', [blocking.length])}</div>
+              <div className="mt-1 text-sm">
+                {last
+                  ? tr('C’est la dernière caisse ouverte : toutes les tables doivent être encaissées avant de la clôturer.')
+                  : tr('Encaissez-les, ou confiez-les à un collègue (Transférer › Changer de serveur), avant de clôturer cette caisse.')}
+              </div>
+            </div>
+          </div>
+          <OpenOrdersList orders={blocking} onOpen={onClose} />
         </div>
-      </div>
-      <div className="mt-5">
-        <ReportDetailsPanel invoices={sessionInvoices} include={include} onInclude={setInclude} />
-      </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-6">
+            <div className="space-y-2 text-sm">
+              <Row l={tr('Fond de caisse')} r={money(session.openingFloat)} />
+              <Row l={tr('+ Ventes espèces')} r={money(s.byMethod.especes)} />
+              <Row l={tr('+ Pourboires espèces')} r={money(s.tips)} />
+              <Row l={tr('+ Entrées')} r={money(s.entries)} />
+              <Row l={tr('− Sorties')} r={money(s.exits)} />
+              <Row l={tr('− Remboursements espèces')} r={money(s.refundsByMethod.especes)} />
+              <div className="border-t border-cream-300 pt-2">
+                <Row l={<b>{tr('Espèces attendues')}</b>} r={<b>{money(s.expectedCash)}</b>} />
+              </div>
+              <Row l={tr('Espèces comptées')} r={money(counted)} />
+              <div className={`rounded-xl p-3 text-base font-semibold ${diff === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+                <Row l={tr('Écart')} r={`${diff > 0 ? '+' : ''}${money(diff)}`} />
+              </div>
+              <div className="pt-1">
+                {METHODS.filter((m) => m !== 'especes').map((m) => (
+                  <Row key={m} l={PAYMENT_LABEL[m]} r={money(s.byMethod[m] - s.refundsByMethod[m])} />
+                ))}
+              </div>
+              <Field label={tr('Commentaire (facultatif)')}>
+                <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
+              </Field>
+            </div>
+            <div>
+              <p className="mb-2 text-sm text-ink-soft">{tr('Montant compté dans le tiroir')}</p>
+              <AmountPad value={counted} onChange={setCounted} />
+            </div>
+          </div>
+          <div className="mt-5">
+            <ReportDetailsPanel invoices={sessionInvoices} include={include} onInclude={setInclude} />
+          </div>
+        </>
+      )}
     </Modal>
+  );
+}
+
+/** Tables encore ouvertes, avec le reste à encaisser : un geste pour aller les régler */
+function OpenOrdersList({ orders, onOpen }: { orders: Order[]; onOpen: () => void }) {
+  const { tables, users, settings, invoices } = useApp();
+  const navigate = useNavigate();
+  const today = serviceDay();
+  return (
+    <div className="divide-y divide-cream-200 overflow-hidden rounded-xl border border-cream-200">
+      {orders
+        .slice()
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((o) => {
+          const drafts = o.lines.filter((l) => l.status === 'brouillon').reduce((n, l) => n + l.qty, 0);
+          return (
+            <div key={o.id} className="flex items-center gap-3 px-4 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">
+                  {orderLabel(o, tables)} <span className="text-ink-soft">#{o.number}</span>
+                </div>
+                <div className="text-xs text-ink-soft">
+                  {userName(users, o.waiterId)} · {tr('ouverte {0}', [o.day === today ? time(o.createdAt) : dateTime(o.createdAt)])}
+                  {drafts > 0 && <span className="text-amber-800"> · {tr('{0} article(s) non envoyé(s)', [drafts])}</span>}
+                </div>
+              </div>
+              <div className="font-semibold tabular-nums">{money(orderRemaining(o, settings, invoices))}</div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  onOpen();
+                  navigate(`/commande/${o.id}`);
+                }}
+              >
+                {tr('Ouvrir')}
+              </Button>
+            </div>
+          );
+        })}
+    </div>
   );
 }
 

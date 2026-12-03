@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowLeftRight, Ban, Ellipsis, Gift, Grid2X2, List, Percent, Plus, Printer, Receipt, Search, Send, ShoppingCart, StickyNote, Trash, UserRound, Users, Wallet, X,
@@ -13,6 +13,7 @@ import { money, moneyShort, normalize, time } from '../lib/format';
 import { can, hasPrivilege, STATION_COLOR, STATION_DOT, STATION_LABEL, ZONE_LABEL } from '../lib/permissions';
 import { happyHourActive, lineAmount, orderPaid, orderTotals } from '../lib/totals';
 import { orderLabel, userName } from '../lib/labels';
+import { isEmptyOrder } from '../lib/closing';
 import { foodEmoji } from '../lib/food-emoji';
 import type { Family, LineOption, LineStatus, Order, OrderLine, Product, Table } from '../types';
 import { dn } from '../i18n';
@@ -42,6 +43,9 @@ const FAMILY_VISUAL: Record<Family, { emoji: string; tint: string }> = {
   chicha: { emoji: '💨', tint: 'from-violet-200 via-purple-100 to-fuchsia-50' },
 };
 
+/** Commandes affichées en ce moment (nombre d'écrans montés) */
+const shownOrders = new Map<string, number>();
+
 export default function OrderPage() {
   const { orderId } = useParams();
   const navigate = useNavigate();
@@ -63,6 +67,21 @@ export default function OrderPage() {
     if (q) return products.filter((p) => normalize(p.name).includes(q) || normalize(dn(p)).includes(q) || normalize(p.description ?? '').includes(q));
     return products.filter((p) => p.categoryId === catId);
   }, [products, catId, query]);
+
+  // Table quittée sans rien commander, quel que soit le chemin (menu, autre écran…) : elle redevient libre
+  useEffect(() => {
+    if (!orderId) return;
+    shownOrders.set(orderId, (shownOrders.get(orderId) ?? 0) + 1);
+    return () => {
+      shownOrders.set(orderId, (shownOrders.get(orderId) ?? 1) - 1);
+      setTimeout(() => {
+        if ((shownOrders.get(orderId) ?? 0) > 0) return; // toujours affichée (React remonte l'écran)
+        const s = useApp.getState();
+        const o = s.orders.find((x) => x.id === orderId);
+        if (o && s.currentUserId && isEmptyOrder(o)) s.cancelOrder(o.id, 'Commande vide (aucun article)', s.currentUserId);
+      }, 0);
+    };
+  }, [orderId]);
 
   if (!order) {
     return (

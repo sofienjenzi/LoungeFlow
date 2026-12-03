@@ -17,6 +17,7 @@ import { ctxTerminal, ctxUser, nextId, now } from './ctx';
 import { money, pad, serviceDay } from '../lib/format';
 import { isActiveLine, lineAmountFor, lineDiscountFor, orderPaid, orderTotals, sameLineSignature, splitDiscount, unitPriceFor } from '../lib/totals';
 import { linesSummary, orderLabelFr as orderLabel } from '../lib/labels';
+import { closingScope, isEmptyOrder, ordersBlockingCash, ordersBlockingDay } from '../lib/closing';
 // Les textes enregistrés dans les données restent en français (identiques sur tous les appareils)
 import { PAYMENT_LABEL_FR as PAYMENT_LABEL, PRIVILEGE_LABEL_FR as PRIVILEGE_LABEL, STATION_LABEL_FR as STATION_LABEL } from '../lib/permissions';
 
@@ -256,6 +257,18 @@ export const createAppState: StateCreator<AppState> = (set, get) => {
 
       const getOrder = (orderId: string) => get().orders.find((o) => o.id === orderId);
       const label = (o: Order) => orderLabel(o, get().tables);
+
+      /** Tables ouvertes puis quittées sans rien commander : libérées à la clôture (rien à encaisser, rien à préparer) */
+      const releaseEmptyOrders = (which: (o: Order) => boolean) => {
+        const empty = get().orders.filter((o) => isEmptyOrder(o) && which(o));
+        if (empty.length === 0) return;
+        const ids = new Set(empty.map((o) => o.id));
+        const at = now();
+        set((s) => ({
+          orders: s.orders.map((o) => (ids.has(o.id) ? { ...o, status: 'annulee' as const, closedAt: at, cancelReason: 'Commande vide libérée à la clôture', cancelledBy: actor() } : o)),
+        }));
+        log('Tables libérées', `Commandes vides : ${empty.map((o) => `#${o.number} ${label(o)}`).join(', ')}`);
+      };
 
       /** Consommation de stock d'une ligne (recette produit + recettes des options) */
       const consumption = (line: OrderLine): RecipeItem[] => {
@@ -751,6 +764,11 @@ export const createAppState: StateCreator<AppState> = (set, get) => {
         closeCash: (sessionId, countedCash, expectedCash, note, details) => {
           const session = get().cashSessions.find((c) => c.id === sessionId && !c.closedAt);
           if (!session) return fail('Aucune caisse ouverte');
+          // On ne clôture pas une caisse avec des tables encore ouvertes (celles du titulaire, ou toutes pour la dernière caisse)
+          if (ordersBlockingCash(sessionId, get().cashSessions, get().orders).length) {
+            return fail('Des tables sont encore ouvertes : encaissez-les ou confiez-les à un collègue avant de clôturer la caisse.');
+          }
+          releaseEmptyOrders(closingScope(sessionId, get().cashSessions).concerns);
           const xNumber = (get().counters.xSeq ?? 0) + 1;
           const closed: CashSession = { ...session, closedAt: now(), closedBy: actor(), countedCash, expectedCash, note, xNumber, details };
           set((s) => ({
@@ -782,8 +800,10 @@ export const createAppState: StateCreator<AppState> = (set, get) => {
         closeDay: (note, details) => {
           const pending = get().cashSessions.filter((c) => !c.zId);
           if (pending.length === 0) return fail('Aucune caisse à clôturer');
+          if (ordersBlockingDay(get().orders).length) return fail('Des tables sont encore ouvertes : encaissez-les avant la clôture de journée.');
           if (pending.some((c) => !c.closedAt)) return fail('Toutes les caisses doivent être clôturées (X) avant la clôture de journée.');
           if (pending.some((c) => !c.validatedAt)) return fail('Toutes les caisses doivent être validées par le gérant avant la clôture de journée.');
+          releaseEmptyOrders(() => true);
           const number = get().counters.zSeq + 1;
           const z: ZReport = { id: nextId('z'), number, at: now(), by: actor(), sessionIds: pending.map((c) => c.id), note: note || undefined, details };
           set((s) => ({

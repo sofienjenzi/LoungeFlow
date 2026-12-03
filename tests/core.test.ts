@@ -143,6 +143,48 @@ describe('caisses et clôtures', () => {
     assert.equal(z.value.sessionIds.length, 2);
   });
 
+  it('clôture de caisse refusée tant que les tables du titulaire sont ouvertes ; dernière caisse : toutes les tables', () => {
+    const session = (owner: string) => S().cashSessions.find((c) => c.ownerId === owner && !c.closedAt)!;
+    const close = (owner: string) => {
+      const c = session(owner);
+      const expected = cashSummary(c, S().invoices).expectedCash;
+      return act('closeCash', owner, c.id, expected, expected, '');
+    };
+    const id = tableOrder('u-serveur1');
+    // Articles notés mais pas envoyés : la table est occupée, elle retient aussi la clôture
+    const draft = act('createOrder', 'u-serveur1', { type: 'table', tableId: 't-3' });
+    act('addLine', 'u-serveur1', draft, product('cafe-cappuccino'), [], 1, '');
+    assert.equal(close('u-serveur1').ok, false);
+    act('updateDraftLine', 'u-serveur1', draft, order(draft).lines[0].id, { qty: 0 });
+    assert.equal(close('u-serveur1').ok, false, 'la table envoyée reste à encaisser');
+    // Confiée au gérant : la caisse du serveur peut se clôturer, la commande vide est libérée
+    act('updateOrderInfo', 'u-gerant', id, { waiterId: 'u-gerant' });
+    assert.ok(close('u-serveur1').ok);
+    assert.equal(order(draft).status, 'annulee');
+    // Dernière caisse ouverte : plus personne ne pourrait encaisser, toutes les tables doivent être réglées
+    const other = tableOrder('u-serveur2', 't-4');
+    assert.equal(close('u-gerant').ok, false);
+    act('pay', 'u-gerant', id, { mode: 'all', ...cash(due(id)) });
+    assert.equal(close('u-gerant').ok, false, 'la table du serveur 2 est encore ouverte');
+    act('pay', 'u-gerant', other, { mode: 'all', ...cash(due(other)) });
+    assert.ok(close('u-gerant').ok);
+  });
+
+  it('clôture de journée refusée tant qu’une table est ouverte ; les tables vides sont libérées', () => {
+    for (const owner of ['u-serveur1', 'u-gerant']) {
+      const c = S().cashSessions.find((x) => x.ownerId === owner && !x.closedAt)!;
+      assert.ok(act('closeCash', owner, c.id, c.openingFloat, c.openingFloat, '').ok);
+      act('validateCash', 'u-gerant', c.id, c.openingFloat, '');
+    }
+    const late = tableOrder('u-serveur1', 't-5');
+    const empty = act('createOrder', 'u-serveur1', { type: 'table', tableId: 't-6' });
+    const refused = act('closeDay', 'u-gerant', '');
+    assert.equal(refused.ok, false);
+    act('cancelOrder', 'u-gerant', late, 'Client parti', 'u-gerant');
+    assert.ok(act('closeDay', 'u-gerant', '').ok);
+    assert.equal(order(empty).status, 'annulee');
+  });
+
   it('rapport X : espèces attendues = fond + ventes en espèces', () => {
     const id = tableOrder();
     const amount = due(id);

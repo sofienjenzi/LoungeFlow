@@ -14,6 +14,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -411,7 +412,8 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
     'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
-  fs.createReadStream(file).pipe(res);
+  // pipeline referme le fichier même si le navigateur coupe la connexion (sinon il reste verrouillé sous Windows)
+  pipeline(fs.createReadStream(file), res, () => {});
 }
 
 function serveMetrics(res: http.ServerResponse) {
