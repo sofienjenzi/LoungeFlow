@@ -34,6 +34,15 @@ const ROOT = path.resolve(process.env.APP_ROOT ?? path.resolve(path.dirname(file
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DIST = path.join(ROOT, 'dist');
+/** Version de l'application (affichée, et comparée quand une nouvelle version de l'application Windows est lancée) */
+const APP_VERSION = (() => {
+  if (process.env.APP_VERSION) return process.env.APP_VERSION;
+  try {
+    return String(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? '');
+  } catch {
+    return '';
+  }
+})();
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(ROOT, 'server-data'));
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const JOURNAL = path.join(DATA_DIR, 'journal.ndjson');
@@ -362,6 +371,7 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
@@ -383,7 +393,14 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
     res.writeHead(403).end();
     return;
   }
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    // Fichier absent (ancienne version d'un script…) : 404, pas la page — le mode hors ligne ne doit pas l'enregistrer à sa place
+    if (path.extname(pathname)) {
+      res.writeHead(404).end();
+      return;
+    }
+    file = path.join(DIST, 'index.html');
+  }
   if (!fs.existsSync(file)) {
     res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Application non construite : lancez « npm run build » puis relancez le serveur.');
     return;
@@ -741,7 +758,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     // Public : de quoi reconnaître le serveur ; le détail est réservé aux appareils associés
     const auth = authorized(req);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(auth ? { app: 'da-coffee-server', version: 2, paired: true, serverId, seq, time: Date.now(), devices: deviceList() } : { app: 'da-coffee-server', version: 2, paired: false }));
+    res.end(JSON.stringify(auth ? { app: 'da-coffee-server', version: 2, appVersion: APP_VERSION, paired: true, serverId, seq, time: Date.now(), devices: deviceList() } : { app: 'da-coffee-server', version: 2, paired: false }));
     return;
   }
   if (route.startsWith('/api/mail/') || route.startsWith('/api/ml/')) {
@@ -819,8 +836,9 @@ setInterval(() => {
 }, 20000);
 
 let stopping = false;
-async function shutdown() {
-  if (stopping) return;
+/** Enregistre tout (fichiers + PostgreSQL) avant l'arrêt ; false si un arrêt est déjà en cours */
+async function saveBeforeExit() {
+  if (stopping) return false;
   stopping = true;
   console.log('\nArrêt : enregistrement des données…');
   try {
@@ -830,8 +848,13 @@ async function shutdown() {
   } catch (e) {
     console.error('Enregistrement à l’arrêt incomplet :', (e as Error).message);
   }
-  process.exit(0);
+  return true;
 }
+async function shutdown() {
+  if (await saveBeforeExit()) process.exit(0);
+}
+// Application Windows : arrêt propre sans quitter le processus (remplacement par une nouvelle version)
+(globalThis as { daCoffeeServer?: { stop: () => Promise<boolean> } }).daCoffeeServer = { stop: saveBeforeExit };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 

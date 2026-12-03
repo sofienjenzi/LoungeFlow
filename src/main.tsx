@@ -11,6 +11,7 @@ import '@fontsource/cairo/arabic-700.css';
 import './index.css';
 import App from './App';
 import { applyTheme } from './lib/theme';
+import { startOffline } from './lib/offline';
 
 applyTheme();
 
@@ -19,3 +20,6 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+// Mode hors ligne : l'application se recharge sur les tablettes même sans réseau
+startOffline();

@@ -4,6 +4,7 @@ import { askConfirm, toast } from '../store/ui';
 import { disableSync, probeServer, reconnect, updateDevice, useDevice, useSync } from '../sync/client';
 import { Badge, Button, Card, Field, inputCls } from './ui';
 import { openPairing, PairedDevices } from './Pairing';
+import { OfflineStatus } from './OfflineStatus';
 import { time } from '../lib/format';
 import { tr } from '../i18n';
 
@@ -125,6 +126,7 @@ export function DeviceSection() {
               <div className="text-lg font-semibold">{sync.lastSync ? time(sync.lastSync) : '—'}</div>
             </div>
           </div>
+          <OfflineStatus />
           {skewMin >= 2 && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900">
               {tr("L’horloge de cette tablette est décalée de")} {skewMin} {tr("min par rapport au serveur ; l’heure du serveur est utilisée.")}

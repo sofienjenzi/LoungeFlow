@@ -124,6 +124,8 @@ describe('serveur', () => {
     assert.equal((await fetch(`${base}/%`)).status, 400);
     assert.equal((await fetch(`${base}/healthz`)).status, 200, 'le serveur doit rester en ligne');
     assert.equal((await fetch(`${base}/api/ml/inconnu`)).status, 404);
+    // Mode hors ligne : un script disparu (ancienne version) est un 404, jamais la page enregistrée à sa place
+    assert.equal((await fetch(`${base}/assets/ancienne-version.js`)).status, 404);
     await kill(child);
   });
 

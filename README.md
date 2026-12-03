@@ -72,6 +72,8 @@ Données : `%APPDATA%\DA Coffee\server-data` (même format que `server-data/`, s
 { "port": 3000, "lanAccess": true, "databaseUrl": "", "mlUrl": "" }
 ```
 
+**Mettre à jour** : après une modification du code, relancez `npm run desktop:build` (ou téléchargez les exécutables de la CI) : l'exe de `release/` ne contient que la version du moment où il a été construit. Augmentez `version` dans `package.json` à chaque livraison : le fichier change de nom (`DA-Coffee-0.1.4-…`) et la version s'affiche dans le titre de la fenêtre. Lancer une version plus récente pendant que l'ancienne est ouverte ferme proprement l'ancienne (données enregistrées) et démarre la nouvelle ; les données de `%APPDATA%\DA Coffee` sont conservées.
+
 `lanAccess: false` réserve l'application à ce PC ; `databaseUrl` active PostgreSQL (ex. `postgres://utilisateur:motdepasse@serveur:5432/dacoffee`, base installée séparément) ; `mlUrl` indique le service de prévisions s'il tourne ailleurs. Une seule fenêtre peut être ouverte à la fois ; si un serveur DA Coffee tourne déjà sur ce port (`npm start`), la fenêtre s'y connecte. La fermeture de la fenêtre enregistre les données. En cas de problème d'affichage (vieux pilote graphique, machine virtuelle, bureau à distance), l'application redémarre seule en mode graphique de secours.
 
 Construction : le serveur est assemblé en un seul fichier (`desktop/bundle.mjs`, esbuild), l'installateur ne contient donc que ce fichier, l'application construite (`dist/`) et le lanceur (`desktop/main.cjs`). Node.js 22.12 ou plus récent est recommandé pour construire. La CI construit les deux exécutables sur Windows, démarre l'exe pour de vrai (`DA_COFFEE_SMOKE=1`) et les met à disposition dans l'onglet *Actions*.
@@ -280,6 +282,19 @@ Le bouton **Bon de test** vérifie chaque poste. La largeur du papier (58 / 80 m
    `chrome.exe --kiosk --kiosk-printing http://adresse-de-l-app`
    L’imprimante du ticket client doit être l’imprimante par défaut du système.
 
+### Mode hors ligne (rechargement sans réseau)
+
+Une fois ouverte, l’application est enregistrée sur la tablette (pages, scripts, polices, photos : environ 1,5 Mo). Si le serveur est éteint ou le Wi-Fi coupé, recharger la page ou rouvrir l’application depuis l’écran d’accueil fonctionne quand même ; les ventes faites entre-temps partent au serveur à son retour.
+
+- **État** : Réglages › Cet appareil indique « Mode hors ligne prêt » avec le nombre de fichiers enregistrés.
+- **Adresse http (`http://192.168.…`)** : Chrome n’autorise le mode hors ligne que sur une adresse sécurisée. Réglage à faire une fois par tablette (la page Réglages › Cet appareil donne les textes à copier) :
+  1. ouvrir `chrome://flags/#unsafely-treat-insecure-origin-as-secure` ;
+  2. coller l’adresse de l’application (ex. `http://192.168.1.10:3000`), choisir **Enabled**, puis **Relaunch**.
+  Sur le PC lui-même (`http://localhost:3000`), rien à régler.
+- **Mises à jour** : quand le serveur a une nouvelle version, la tablette la télécharge dès qu’elle le joint, puis se recharge seule après une minute sans qu’on touche l’écran. Recharger la page avec le réseau donne toujours la dernière version.
+- Les données (`/api`, `/sync`) ne sont jamais mises en cache : elles restent gérées par la synchro et sa file d’attente.
+- Inactif pendant `npm run dev` et dans l’application Windows (le serveur est sur le même PC). Le service worker (`dist/sw.js`) est produit par `npm run build` à partir de `offline/sw.js`.
+
 ## Données
 
 - Avec le serveur : les données de référence sont sur le PC serveur (`server-data/`). Chaque appareil en garde aussi une copie locale (IndexedDB) pour pouvoir fonctionner hors ligne.
@@ -318,6 +333,7 @@ server/        index.ts (serveur Node : sert dist/, synchro WebSocket /sync, jou
                printing.ts + ticket-doc.ts (bons des postes : ESC/POS réseau ou imprimante du PC, file par imprimante)
                demo/history.ts (historique de démonstration), demo/serve.ts (démo + prévisions)
 desktop/       main.cjs (application Windows Electron), bundle.mjs (serveur en un fichier), resources/ (icône)
+offline/       sw.js (service worker : rechargement sans réseau), plugin.ts (liste des fichiers et version au build)
 tests/         core.test.ts (règles métier), printing.test.ts (bons ESC/POS), server.test.ts (serveur réel, impression
                sur une fausse imprimante réseau, arrêt brutal, reprise PostgreSQL)
 ml/            loungeflow_ml/ (Python) : data.py (lecture), sales.py, demand.py, stock.py, anomalies.py,
@@ -339,7 +355,6 @@ React 19 · Vite · TypeScript · Tailwind CSS 4 · Zustand · lucide-react.
 
 - Chiffrement des échanges sur le Wi-Fi (HTTPS avec certificat local), PIN à 6 chiffres pour les responsables.
 - Suivi à distance pour le propriétaire (serveur hébergé en ligne ou tunnel sécurisé).
-- Mode hors ligne complet (service worker) pour recharger l’application sans réseau.
 - Ticket client imprimé par le serveur (comme les bons), ouverture du tiroir-caisse.
 - Fidélité clients.
 - Archivage des journées anciennes : le serveur garderait tout l’historique (prévisions, rapports) mais n’enverrait aux tablettes que les dernières semaines. Après quelques mois d’activité (≈ 30 Mo), l’enregistrement local après chaque action devient sensible sur une tablette modeste.

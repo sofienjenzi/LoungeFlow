@@ -1,7 +1,7 @@
 {
   "name": "gestion-da-coffee",
   "private": true,
-  "version": "0.1.3",
+  "version": "0.1.6",
   "type": "module",
   "description": "Système de gestion pour tablette fixe – DA Coffee (café / restaurant / lounge)",
   "scripts": {
