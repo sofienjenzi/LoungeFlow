@@ -19,3 +19,6 @@ __pycache__/
 mlruns/
 desktop/server.bundle.cjs
 sauvegardes-externes/
+
+# Vidéo de présentation et ses sources (fichiers lourds, gardés sur ce PC)
+marketing/

@@ -1,8 +1,35 @@
 # DA Coffee – Gestion (tablette fixe)
 
+![DA Coffee — la caisse tablette pensée pour le service en salle](docs/captures/banniere.jpg)
+
 Application React de gestion pour le café / restaurant / lounge **DA Coffee**, pensée pour une tablette fixe en mode paysage (écran tactile, gros boutons, verrouillage automatique entre deux employés).
 
 Le catalogue est pré-rempli à partir du menu DA (≈ 130 articles, prix en DT, options, suppléments, parfums chicha).
+
+## Captures d’écran
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/captures/commande.jpg" alt="Écran de commande : catégories, produits en photo, panier et envoi en préparation"><br><b>Prise de commande</b> : catégories, photos, panier et envoi en préparation en un geste.</td>
+    <td width="50%"><img src="docs/captures/plan-de-salle.jpg" alt="Plan de salle : tables libres, occupées, addition demandée, réservées"><br><b>Plan de salle</b> : tables libres, occupées, addition demandée, réservations du soir.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/captures/poste-cuisine.jpg" alt="Poste cuisine : bons à préparer avec minuteur et bouton Prêt"><br><b>Postes bar, cuisine, chicha</b> : le bon s’imprime tout seul et s’affiche au poste.</td>
+    <td><img src="docs/captures/caisse.jpg" alt="Caisse : ventes, espèces attendues, carte, détail des ventes"><br><b>Caisse</b> : une caisse par employé, rapports X et Z.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/captures/historique.jpg" alt="Historique : détail d'une commande avec sa chronologie et sa facture"><br><b>Historique</b> : chronologie complète de chaque commande, rien ne s’efface.</td>
+    <td><img src="docs/captures/tableau-de-bord.jpg" alt="Tableau de bord : ventes sur 7 jours, tickets, produit star, paiements"><br><b>Tableau de bord</b> : ventes, panier moyen, produits stars, paiements.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/captures/mode-sombre.jpg" alt="Écran de commande en mode sombre"><br><b>Mode sombre</b>, pour chaque appareil.</td>
+    <td><img src="docs/captures/arabe.jpg" alt="Écran de commande en arabe, de droite à gauche"><br><b>Français, anglais, arabe</b> (de droite à gauche).</td>
+  </tr>
+</table>
+
+<sub>Captures faites sur l’application réelle avec des données de démonstration.</sub>
+
+## Fonctionnalités
 
 **Langues** : français, anglais et arabe (affichage de droite à gauche). Le choix se fait sur l’écran de connexion ou dans l’en-tête (FR / EN / ع), pour chaque appareil. Les noms du menu sont traduits ; ils se modifient dans Catalogue (« Nom en anglais », « Nom en arabe »).
 
