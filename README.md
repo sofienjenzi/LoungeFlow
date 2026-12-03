@@ -140,7 +140,8 @@ Sans serveur lancé, l’application fonctionne seule sur l’appareil (mode aut
 Fonctionnement :
 - Chaque action (commande, envoi, prêt, paiement, pointage, stock…) s’affiche immédiatement sur l’appareil, puis le serveur la diffuse aux autres en moins d’une seconde.
 - **Coupure Wi-Fi ou serveur arrêté** : les appareils continuent de travailler. Le badge indique « Hors ligne · N en attente », et les actions sont envoyées automatiquement au retour de la connexion.
-- Le serveur enregistre chaque action dans un journal avant de la diffuser : même en cas de coupure de courant, rien n’est perdu. Une copie complète est gardée chaque jour pendant 30 jours dans `server-data/backups/`.
+- Le serveur enregistre chaque action dans un journal, écrit sur le disque avant de la diffuser : même en cas de coupure de courant, rien n’est perdu. Une copie complète est gardée chaque jour pendant 30 jours dans `server-data/backups/`.
+- Si le fichier de données est malgré tout abîmé (disque, arrêt brutal), le serveur **repart seul** de la copie précédente et du journal, sans aucune perte ; en dernier recours, de la sauvegarde du jour : les tablettes affichent alors depuis quand vérifier les ventes, et chacune garde une copie de ses données (Paramètres › Sauvegarde et archivage). Le fichier abîmé est mis de côté dans `backups/`, et la reprise est notée dans le journal d’activité.
 - L’heure du serveur fait foi, ce qui corrige les tablettes mal réglées. Le fuseau horaire par défaut est `Africa/Tunis` (variable `TZ`).
 - Variables utiles : `PORT` (3000), `DATA_DIR` (dossier des données), `TZ`, `MAIL_DRY_RUN=1` (emails en mode test).
 

@@ -3,7 +3,8 @@
  *
  * - Sert l'application (dossier dist/) : les tablettes ouvrent simplement http://<ip-du-serveur>:3000
  * - Reçoit les actions des appareils par WebSocket (/sync), fixe leur ordre et les diffuse à tous
- * - Conserve les données sur disque : server-data/state.json + journal.ndjson + backups/ (30 jours)
+ * - Conserve les données sur disque, à l'épreuve des coupures de courant (disk.ts) :
+ *   server-data/state.json + journal.ndjson, la copie précédente, backups/ (30 jours)
  *
  * - Facultatif : PostgreSQL (DATABASE_URL) reçoit chaque action et un état complet périodique (storage-pg.ts)
  *
@@ -28,6 +29,7 @@ import { createDeviceRegistry } from './devices';
 import { checkFolder, createExternalBackup } from './external-backup';
 import { createPrinting, STATIONS } from './printing';
 import { createMlService } from './ml-service';
+import { createDisk, type DiskRead } from './disk';
 import { sameHash } from '../src/lib/pin';
 
 if (!process.env.TZ) process.env.TZ = 'Africa/Tunis';
@@ -46,10 +48,7 @@ const APP_VERSION = (() => {
   }
 })();
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(ROOT, 'server-data'));
-const STATE_FILE = path.join(DATA_DIR, 'state.json');
-const JOURNAL = path.join(DATA_DIR, 'journal.ndjson');
 const BACKUPS = path.join(DATA_DIR, 'backups');
-const KEEP_BACKUPS = 30;
 const DATABASE_URL = process.env.DATABASE_URL;
 /** Intervalle entre deux états complets dans PostgreSQL (le journal couvre l'intervalle) */
 const PG_SNAPSHOT_MS = Math.max(1, Number(process.env.PG_SNAPSHOT_MINUTES ?? 30)) * 60_000;
@@ -60,7 +59,7 @@ const startedAt = Date.now();
 let websocketConnectionsTotal = 0;
 const syncActionsTotal = { success: 0, error: 0 };
 
-fs.mkdirSync(BACKUPS, { recursive: true });
+const disk = createDisk(DATA_DIR, BACKUPS);
 const mailer = createMailer(DATA_DIR);
 const devicesRegistry = createDeviceRegistry(DATA_DIR);
 /** Le PC du serveur (127.0.0.1) est autorisé sans association (TRUST_LOOPBACK=0 pour l'interdire) */
@@ -152,38 +151,60 @@ function applyTo(a: { name: SyncedAction; args: unknown[]; ctx: ActionCtx }) {
 }
 
 function load() {
-  if (fs.existsSync(STATE_FILE)) {
-    const f = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    serverId = f.serverId ?? serverId;
-    seq = f.seq ?? 0;
-    acks = f.acks ?? {};
-    store.setState(f.data);
+  const r = disk.read();
+  if (r.snapshot) {
+    serverId = r.snapshot.serverId ?? serverId;
+    seq = r.snapshot.seq;
+    acks = r.snapshot.acks ?? {};
+    store.setState(r.snapshot.data as Partial<AppState>);
   }
-  if (fs.existsSync(JOURNAL)) {
-    let replayed = 0;
-    for (const line of fs.readFileSync(JOURNAL, 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      try {
-        const m = JSON.parse(line) as Applied;
-        if (m.seq <= seq) continue;
-        try {
-          applyTo(m);
-        } catch (e) {
-          console.error('Rejeu journal :', m.name, e);
-        }
-        seq = m.seq;
-        acks[m.deviceId] = Math.max(acks[m.deviceId] ?? 0, m.clientSeq);
-        replayed++;
-      } catch {
-        /* ligne incomplète (coupure) */
-      }
+  for (const m of r.entries as unknown as Applied[]) {
+    try {
+      applyTo(m);
+    } catch (e) {
+      console.error('Rejeu journal :', m.name, e);
     }
-    if (replayed) console.log(`↺ ${replayed} action(s) récupérée(s) depuis le journal`);
+    seq = m.seq;
+    acks[m.deviceId] = Math.max(acks[m.deviceId] ?? 0, m.clientSeq);
   }
+  if (r.entries.length) console.log(`↺ ${r.entries.length} action(s) récupérée(s) depuis le journal`);
+  // Reprise depuis une copie : des actions ont pu être perdues si elles ne mènent pas jusqu'à la dernière connue
+  const lossy = r.reached < r.maxKnown || r.fromBackup;
+  const kept = r.recovered || lossy ? disk.quarantine(r) : [];
+  // Nouvel identifiant : chaque tablette garde une copie de ses données avant de reprendre celles du serveur
+  if (lossy) serverId = randomUUID();
   const before = store.getState().counters.schema ?? 1;
   store.setState(migrateData(pickData(store.getState())));
   if (before !== store.getState().counters.schema) console.log(`⇧ Données mises à niveau (format v${store.getState().counters.schema})`);
   writeSnapshot();
+  if (r.recovered || lossy) reportRecovery(r, lossy, kept);
+}
+
+/** Message aux tablettes qui se connectent dans l'heure qui suit une restauration avec perte possible */
+let recoveryNotice: { kind: 'error'; key: string; vars: string[] } | null = null;
+
+/** Reprise après des données abîmées : console, journal d'activité et, si des ventes ont pu manquer, les tablettes */
+function reportRecovery(r: DiskRead, lossy: boolean, kept: string[]) {
+  const what = r.stateDamaged ? 'state.json illisible (arrêt brutal ?)' : 'state.json absent ou incomplet';
+  const copies = kept.length ? ` Fichiers mis de côté dans backups/ : ${kept.join(', ')}.` : '';
+  if (!lossy) {
+    const detail = `${what} : repris depuis ${r.source ? `${r.source} et le journal` : 'le journal'}, aucune action perdue (${r.reached} actions).${copies}`;
+    console.log(`↺ Données récupérées : ${detail}`);
+    serverAction('log', ['Données récupérées', detail]);
+    return;
+  }
+  const savedAt = r.snapshot?.savedAt ? new Date(r.snapshot.savedAt) : null;
+  const when = savedAt && !Number.isNaN(savedAt.getTime()) ? savedAt.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '?';
+  const missing = r.maxKnown > r.reached ? `actions ${r.reached + 1} à ${r.maxKnown} non reprises` : 'les actions faites après cette copie peuvent manquer';
+  const detail = `${what} : repris depuis ${r.source || 'le journal'} (copie du ${when}), ${missing}. Chaque tablette garde une copie de ses données.${copies}`;
+  console.error(`⚠ Données restaurées depuis une sauvegarde : ${detail}`);
+  serverAction('log', ['Données restaurées depuis une sauvegarde', detail]);
+  recoveryNotice = {
+    kind: 'error',
+    key: 'Données restaurées automatiquement depuis la copie du {0} : vérifiez les ventes faites depuis. Chaque tablette a gardé une copie de ses données (Paramètres › Sauvegarde).',
+    vars: [when],
+  };
+  setTimeout(() => (recoveryNotice = null), 60 * 60_000).unref();
 }
 
 let snapshotTimer: NodeJS.Timeout | undefined;
@@ -195,9 +216,13 @@ function writeSnapshot(toDatabase = false) {
   snapshotTimer = undefined;
   sinceSnapshot = 0;
   const body = JSON.stringify({ app: 'da-coffee-server', serverId, seq, acks, savedAt: new Date().toISOString(), data: pickData(store.getState()) });
-  fs.writeFileSync(`${STATE_FILE}.tmp`, body);
-  fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
-  fs.writeFileSync(JOURNAL, '');
+  try {
+    disk.save(body);
+  } catch (e) {
+    // Fichier momentanément verrouillé (antivirus…) : les actions restent dans le journal, on réessaie
+    console.error('Enregistrement de l’état impossible, nouvel essai dans 10 s :', (e as Error).message);
+    snapshotTimer = setTimeout(writeSnapshot, 10_000);
+  }
   if (pgStore) {
     const due = Date.now() - lastPgSnapshot >= PG_SNAPSHOT_MS;
     if (toDatabase || due) {
@@ -211,13 +236,6 @@ function writeSnapshot(toDatabase = false) {
         writeSnapshot(true);
       }, PG_SNAPSHOT_MS - (Date.now() - lastPgSnapshot));
     }
-  }
-  const day = new Date().toLocaleDateString('sv-SE'); // yyyy-mm-dd
-  const backup = path.join(BACKUPS, `state-${day}.json`);
-  if (!fs.existsSync(backup)) {
-    fs.writeFileSync(backup, body);
-    const files = fs.readdirSync(BACKUPS).filter((f) => f.startsWith('state-')).sort();
-    for (const f of files.slice(0, Math.max(0, files.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BACKUPS, f));
   }
 }
 
@@ -271,6 +289,7 @@ function onHello(c: Client, m: Record<string, unknown>) {
   }
   c.ready = true;
   send(c, { type: 'snapshot', serverId, seq, data: pickData(store.getState()), ack: acks[c.deviceId] ?? 0, serverTime: Date.now() });
+  if (recoveryNotice) send(c, { type: 'notice', ...recoveryNotice });
   broadcastDevices();
 }
 
@@ -306,7 +325,7 @@ function commit(deviceId: string, clientSeq: number, name: SyncedAction, args: u
   acks[deviceId] = clientSeq;
   const msg: Applied = { type: 'applied', seq, deviceId, clientSeq, name, args, ctx, error };
   const line = JSON.stringify(msg);
-  fs.appendFileSync(JOURNAL, `${line}\n`);
+  disk.append(`${line}\n`); // sur le disque avant d'être diffusée
   pgStore?.appendAction(seq, line);
   for (const other of clients) if (other.ready) send(other, line);
   // Clôture de journée : état complet tout de suite dans PostgreSQL (le service de prévisions le lit)
@@ -915,20 +934,13 @@ process.on('SIGTERM', shutdown);
 // Arrêt brutal du serveur : le service de prévisions ne doit pas rester seul en mémoire
 process.on('exit', () => mlService?.killNow());
 
-/** Dernière action connue sur disque (instantané + journal) */
+/** Dernière action reprise depuis le disque (0 si rien d'utilisable : PostgreSQL prend alors le relais) */
 function localLastSeq() {
-  let last = 0;
-  if (fs.existsSync(STATE_FILE)) last = Number((JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as { seq?: number }).seq ?? 0);
-  if (fs.existsSync(JOURNAL)) {
-    for (const line of fs.readFileSync(JOURNAL, 'utf8').split('\n')) {
-      try {
-        if (line.trim()) last = Math.max(last, Number((JSON.parse(line) as { seq?: number }).seq ?? 0));
-      } catch {
-        /* ligne incomplète */
-      }
-    }
+  try {
+    return disk.read().reached;
+  } catch {
+    return 0;
   }
-  return last;
 }
 
 /**
@@ -942,9 +954,7 @@ async function recoverFromDatabase(storage: PgStorage) {
   if (!latest.snapshot && latest.journal.length && Number((JSON.parse(latest.journal[0]) as { seq: number }).seq) > local + 1) {
     throw new Error('le journal PostgreSQL ne fait pas suite aux données locales : restaurez une sauvegarde');
   }
-  if (fs.existsSync(STATE_FILE)) fs.copyFileSync(STATE_FILE, path.join(BACKUPS, `state-avant-reprise-${Date.now()}.json`));
-  if (latest.snapshot) fs.writeFileSync(STATE_FILE, latest.snapshot);
-  fs.writeFileSync(JOURNAL, latest.journal.length ? `${latest.journal.join('\n')}\n` : '');
+  disk.replace(latest.snapshot, latest.journal);
   console.log(`↺ Reprise depuis PostgreSQL : ${latest.lastSeq - local} action(s) plus récentes que les données locales`);
 }
 

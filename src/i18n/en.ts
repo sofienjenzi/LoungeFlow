@@ -1381,4 +1381,7 @@ export const en: Record<string, string> = {
   "Commande vide (aucun article)": "Empty order (no items)",
   "Commande vide libérée à la clôture": "Empty order released at closing",
   "Tables libérées": "Tables released",
+  "Données récupérées": "Data recovered",
+  "Données restaurées depuis une sauvegarde": "Data restored from a backup",
+  "Données restaurées automatiquement depuis la copie du {0} : vérifiez les ventes faites depuis. Chaque tablette a gardé une copie de ses données (Paramètres › Sauvegarde).": "Data automatically restored from the copy of {0}: check the sales made since then. Each tablet kept a copy of its data (Settings › Backup).",
 };

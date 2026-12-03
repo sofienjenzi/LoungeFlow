@@ -1381,4 +1381,7 @@ export const ar: Record<string, string> = {
   "Commande vide (aucun article)": "طلب فارغ (بدون مواد)",
   "Commande vide libérée à la clôture": "طلب فارغ حُرّر عند الغلق",
   "Tables libérées": "طاولات محرّرة",
+  "Données récupérées": "تم استرجاع البيانات",
+  "Données restaurées depuis une sauvegarde": "تمت استعادة البيانات من نسخة احتياطية",
+  "Données restaurées automatiquement depuis la copie du {0} : vérifiez les ventes faites depuis. Chaque tablette a gardé une copie de ses données (Paramètres › Sauvegarde).": "تمت استعادة البيانات تلقائيًا من نسخة {0} : تحقّق من المبيعات المسجّلة منذ ذلك الوقت. احتفظت كل لوحة بنسخة من بياناتها (الإعدادات › النسخ الاحتياطي).",
 };

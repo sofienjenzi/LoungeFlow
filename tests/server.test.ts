@@ -143,6 +143,62 @@ describe('serveur', () => {
     t2.close();
     await kill(second.child);
   });
+
+  /** Action A, état complet enregistré (A devient la copie précédente + son journal), action B, puis coupure */
+  async function cutAfterTwoActions(dir: string) {
+    const first = await startServer(dir);
+    const t = await connected(first.port);
+    await t.action('upsertSupplier', [{ id: 'sup-a', name: 'Fournisseur A', leadDays: 1 }]);
+    for (let i = 0; i < 40 && !fs.existsSync(path.join(dir, 'journal.prev.ndjson')); i++) await new Promise((r) => setTimeout(r, 250));
+    assert.ok(fs.existsSync(path.join(dir, 'state.prev.json')), 'la copie précédente est gardée');
+    await t.action('upsertSupplier', [{ id: 'sup-b', name: 'Fournisseur B', leadDays: 1 }]);
+    t.close();
+    await kill(first.child);
+    return t.snapshot.serverId;
+  }
+  const backupNames = (dir: string) => fs.readdirSync(path.join(dir, 'backups'));
+
+  it('state.json abîmé par une coupure : repart seul de la copie précédente et du journal, sans rien perdre', async () => {
+    const dir = tmp();
+    const serverId = await cutAfterTwoActions(dir);
+    const state = path.join(dir, 'state.json');
+    const text = fs.readFileSync(state, 'utf8');
+    fs.writeFileSync(state, text.slice(0, Math.floor(text.length / 2))); // écriture interrompue
+
+    const second = await startServer(dir);
+    const t2 = await connected(second.port);
+    const names = supplierNames(t2.snapshot);
+    assert.ok(names.includes('Fournisseur A') && names.includes('Fournisseur B'), 'aucune action perdue');
+    assert.equal(t2.snapshot.serverId, serverId, 'rien de perdu : les tablettes continuent normalement');
+    assert.match(second.output(), /Données récupérées/);
+    assert.ok(backupNames(dir).some((f) => f.startsWith('abime-state-')), 'le fichier abîmé est mis de côté');
+    t2.close();
+    await kill(second.child);
+  });
+
+  it('toutes les copies récentes abîmées : repart de la sauvegarde du jour et prévient les tablettes', async () => {
+    const dir = tmp();
+    const serverId = await cutAfterTwoActions(dir);
+    for (const f of ['state.json', 'state.prev.json']) fs.writeFileSync(path.join(dir, f), '{"app":"da-coffee-server","seq":');
+    fs.writeFileSync(path.join(dir, 'journal.prev.ndjson'), ''); // l'action A est perdue, B ne peut plus être rejouée
+
+    const second = await startServer(dir);
+    const t2 = await connected(second.port);
+    assert.ok(!supplierNames(t2.snapshot).includes('Fournisseur B'));
+    assert.notEqual(t2.snapshot.serverId, serverId, 'nouvel identifiant : chaque tablette garde une copie de ses données');
+    const notice = await t2.next((m) => m.type === 'notice');
+    assert.match(String(notice.key), /^Données restaurées automatiquement/);
+    assert.ok(backupNames(dir).some((f) => f.startsWith('abime-journal-')), 'les actions non reprises sont gardées');
+    t2.close();
+    await kill(second.child);
+    // Redémarrage suivant : tout est de nouveau normal
+    const third = await startServer(dir);
+    const t3 = await connected(third.port);
+    assert.equal(t3.snapshot.serverId, t2.snapshot.serverId);
+    assert.doesNotMatch(third.output(), /Données (récupérées|restaurées)/);
+    t3.close();
+    await kill(third.child);
+  });
 });
 
 describe('sécurité', () => {
